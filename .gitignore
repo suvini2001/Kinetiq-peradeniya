@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+.venv-*/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite*
+*.log
+.local-ai-demo/
+.local-ai-cache/
+.pytest_cache/
+node_modules/
+dist/
