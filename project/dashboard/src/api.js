@@ -34,6 +34,11 @@ export const api = {
   setPrescription: (data) =>
     axios.post(`${BASE}/api/prescriptions`, data, { headers: authHeaders() }),
 
+  getInsights: (sessionId) =>
+    axios.get(`${BASE}/api/sessions/${sessionId}/insights`, { headers: authHeaders() }),
+  reviewCoaching: (insightId, data) =>
+    axios.post(`${BASE}/api/insights/${insightId}/review`, data, { headers: authHeaders() }),
+
 
 }
 export function clearPatientSession() {
@@ -55,6 +60,7 @@ patientClient.interceptors.response.use(response => response, error => {
   return Promise.reject(error)
 })
 export const patientApi = {
+  getCoaching: () => patientClient.get('/patient/me/coaching'),
   aiStatus: () => patientClient.get('/patient/me/ai-status', { timeout: 120000 }),
   me: () => patientClient.get('/patient/me'),
   lastSession: () => patientClient.get('/patient/me/last-session'),

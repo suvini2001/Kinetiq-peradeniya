@@ -11,6 +11,7 @@ export default function PatientSession() {
   const [ai, setAI] = useState(null)
   const [lastSession, setLastSession] = useState(null)
   const [error, setError] = useState('')
+  const [coaching, setCoaching] = useState(null)
   useEffect(() => {
     let active = true
     patientApi.aiStatus().then(({ data }) => { if (active) setAI(data) }).catch(() => { if (active) setAI({ available: false, reason: 'Could not check AI availability.' }) })
@@ -18,6 +19,16 @@ export default function PatientSession() {
       if (active) setLastSession(data)
     }).catch(() => { if (active) setError('Could not load session history.') })
     return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let on = true
+    const load = () => patientApi.getCoaching()
+      .then(({ data }) => { if (on) setCoaching(data.message || null) })
+      .catch(() => {})
+    load()
+    const t = setInterval(load, 15000)
+    return () => { on = false; clearInterval(t) }
   }, [])
 
   function handleLogout() {
@@ -130,6 +141,13 @@ export default function PatientSession() {
               Ready for your exercise session?
             </p>
           </div>
+
+          {coaching && (
+            <div className="mb-6 rounded-2xl border border-emerald-800 bg-emerald-950 p-5">
+              <p className="mb-2 text-xs text-emerald-400">Your physiotherapist's latest feedback</p>
+              <p className="text-sm text-slate-100">{coaching}</p>
+            </div>
+          )}
 
           {/* LAST SESSION */}
 

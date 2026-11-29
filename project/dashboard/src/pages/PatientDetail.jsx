@@ -5,6 +5,7 @@ import {
   ResponsiveContainer, ReferenceLine, BarChart, Bar
 } from 'recharts'
 import { api } from '../api'
+import AgentInsights from '../components/AgentInsights'
 
 const COLORS = { good: '#34d399', warn: '#fbbf24', bad: '#f87171' }
 
@@ -226,6 +227,8 @@ export default function PatientDetail() {
                   ))}
                 </select>
               </div>
+
+              <AgentInsights key={selectedSession.id} sessionId={selectedSession.id} />
 
               {reps.length > 0 && (
                 <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
