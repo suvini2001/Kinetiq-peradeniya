@@ -62,19 +62,67 @@ def make_session(session_uuid: str, rep_count: int = 10, mean_rom: float = 90.0)
 
 # ── Upload helpers ────────────────────────────────────────────
 
+_PATIENT_TOKEN = None
+
+
+def _get_patient_token() -> str | None:
+    """Patient token for /api/sync. Uses PATIENT_TOKEN, else exchanges
+    PATIENT_DEVICE_TOKEN via /api/device/login. Shares it with the packager."""
+    global _PATIENT_TOKEN
+    if _PATIENT_TOKEN:
+        return _PATIENT_TOKEN
+    tok = os.environ.get("PATIENT_TOKEN")
+    if not tok:
+        dev = os.environ.get("PATIENT_DEVICE_TOKEN")
+        if dev:
+            try:
+                r = requests.post(f"{API_BASE}/api/device/login",
+                                  json={"device_token": dev}, timeout=10)
+                if r.status_code == 200:
+                    tok = r.json().get("access_token")
+            except Exception:
+                tok = None
+    if tok:
+        _PATIENT_TOKEN = tok
+        os.environ["PATIENT_TOKEN"] = tok
+    return tok
+
+
 def upload_session(session: dict) -> tuple[bool, int | None]:
     """
-    POST one session to the server.
-    Returns (success, session_id).
+    POST one session to the authenticated /api/sync endpoint.
+    Returns (success, session_id). Duplicate counts as success.
     """
+    token = _get_patient_token()
+    if not token:
+        return False, None
+    reps = []
+    for rep in session.get("reps", []):
+        row = {k: rep.get(k) for k in ("rep_number", "max_angle", "min_angle",
+                                       "rom", "duration_s", "quality_score")}
+        row["faults"] = [(f.get("fault_text", "") if isinstance(f, dict) else f)
+                         for f in rep.get("faults", [])]
+        reps.append(row)
+    body = {"sessions": [{
+        "session_uuid": session.get("session_uuid"),
+        "exercise": session.get("exercise"),
+        "total_reps": session.get("total_reps"),
+        "mean_rom": (session.get("summary") or {}).get("mean_rom", session.get("mean_rom")),
+        "mean_quality": session.get("mean_quality"),
+        "date": session.get("date"),
+        "reps": reps,
+    }]}
     try:
         r = requests.post(
-            f"{API_BASE}/api/sessions",
-            json=session,
-            timeout=5,
+            f"{API_BASE}/api/sync",
+            json=body,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
         )
-        if r.status_code in (200, 201):
-            return True, r.json().get("session_id")
+        if r.status_code == 200:
+            results = r.json().get("results", [])
+            if results and results[0].get("status") in ("stored", "duplicate"):
+                return True, results[0].get("session_id")
         return False, None
     except Exception:
         return False, None

@@ -51,37 +51,106 @@ def _enqueue(payload: dict):
 # Send one session (returns True on success)                          #
 # ------------------------------------------------------------------ #
 
+_CACHED_TOKEN = None
+
+
+def _access_token():
+    """Patient access token for /api/sync. Uses PATIENT_TOKEN if given,
+    else exchanges PATIENT_DEVICE_TOKEN via /api/device/login (cached)."""
+    global _CACHED_TOKEN
+    if _CACHED_TOKEN:
+        return _CACHED_TOKEN
+    tok = os.environ.get("PATIENT_TOKEN")
+    if tok:
+        _CACHED_TOKEN = tok
+        return tok
+    dev = os.environ.get("PATIENT_DEVICE_TOKEN")
+    if not dev:
+        return None
+    try:
+        r = requests.post(f"{API_BASE}/api/device/login",
+                          json={"device_token": dev}, timeout=10)
+        if r.status_code == 200:
+            _CACHED_TOKEN = r.json().get("access_token")
+            return _CACHED_TOKEN
+    except requests.RequestException:
+        pass
+    return None
+
+
+def _sync_session(payload: dict) -> dict:
+    """Shape one queued payload into the /api/sync SessionIn contract."""
+    reps = []
+    for rep in payload.get("reps", []):
+        faults = [(f.get("fault_text", "") if isinstance(f, dict) else f)
+                  for f in rep.get("faults", [])]
+        reps.append({
+            "rep_number": rep.get("rep_number"),
+            "max_angle": rep.get("max_angle"),
+            "min_angle": rep.get("min_angle"),
+            "rom": rep.get("rom"),
+            "duration_s": rep.get("duration_s"),
+            "quality_score": rep.get("quality_score"),
+            "faults": [f for f in faults if f],
+        })
+    mean_rom = payload.get("mean_rom")
+    if mean_rom is None:
+        mean_rom = (payload.get("summary") or {}).get("mean_rom")
+    return {
+        "session_uuid": payload.get("session_uuid"),
+        "exercise": payload.get("exercise"),
+        "total_reps": payload.get("total_reps"),
+        "mean_rom": mean_rom,
+        "mean_quality": payload.get("mean_quality"),
+        "date": payload.get("date"),
+        "reps": reps,
+    }
+
+
 def _try_send(payload: dict) -> bool:
     """
-    Attempt a single POST.
-    Returns True  → server accepted (200/201).
-    Returns False → should retry (5xx, timeout, connection error).
-    Raises        → bad request (4xx) — do NOT retry, move to rejected.
+    Attempt a single authenticated POST to /api/sync.
+    True  -> server stored it (or it was already a duplicate).
+    False -> should retry (no token, 5xx, 401, 429, timeout, connection error).
+    Raises ValueError -> bad request (4xx) -- do NOT retry.
     """
+    token = _access_token()
+    if not token:
+        print("[packager] No patient token (set PATIENT_DEVICE_TOKEN or PATIENT_TOKEN) -- will retry")
+        return False
+
+    session = _sync_session(payload)
     try:
         r = requests.post(
-            f"{API_BASE}/api/sessions",
-            json=payload,
-            timeout=5,
+            f"{API_BASE}/api/sync",
+            json={"sessions": [session]},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
         )
-        if r.status_code in (200, 201):
-            print(f"[packager] Uploaded OK  id={r.json().get('session_id')}  "
-                  f"uuid={payload.get('session_uuid')}")
-            return True
-        elif r.status_code >= 500:
-            print(f"[packager] Server error {r.status_code} — will retry")
-            return False
-        else:
-            # 400, 401, 422 etc — retrying won't help
-            print(f"[packager] Rejected {r.status_code} — moving to rejected list")
-            raise ValueError(f"Server rejected session: {r.status_code} {r.text}")
-
     except requests.exceptions.Timeout:
-        print("[packager] Timeout — will retry")
+        print("[packager] Timeout -- will retry")
         return False
     except requests.exceptions.ConnectionError:
-        print("[packager] Server unreachable — will retry")
+        print("[packager] Server unreachable -- will retry")
         return False
+
+    if r.status_code == 200:
+        results = r.json().get("results", [])
+        status = results[0].get("status") if results else None
+        if status in ("stored", "duplicate"):
+            print(f"[packager] Synced OK ({status})  uuid={session.get('session_uuid')}")
+            return True
+        print(f"[packager] Unexpected sync result {status!r} -- will retry")
+        return False
+    if r.status_code == 401:
+        global _CACHED_TOKEN
+        _CACHED_TOKEN = None
+        print("[packager] Auth rejected (401) -- will retry")
+        return False
+    if r.status_code in (403, 429) or r.status_code >= 500:
+        print(f"[packager] {r.status_code} -- will retry")
+        return False
+    raise ValueError(f"Server rejected session: {r.status_code} {r.text}")
 
 
 # ------------------------------------------------------------------ #
