@@ -1,0 +1,519 @@
+{
+  "name": "Supervisor_integrated",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1b1cfa85-65a4-42fc-a422-9b05423e40ff",
+      "name": "When Called (entry)"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        208
+      ],
+      "id": "edd88f45-0a3c-42cd-8616-3400170fb1e4",
+      "name": "Test Manually"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== TEST SCENARIO SWITCH ====================================================\n// Keep the name SCENARIO; change the value. Save, run.\n// Options: improving | plateau | declining_safety | fast_and_sloppy | first_session\nconst SCENARIO = \"declining_safety\";\n// Integration: the entry trigger passes the real case_file and skips this node.\n// ==============================================================================\nconst SCENARIOS = {\"improving\":{\"prescription\":{\"exercise\":\"elbow_flexion\",\"target_reps\":10,\"target_rom\":120},\"metrics\":{\"reps_vs_target_pct\":100,\"rom_vs_target_pct\":87,\"fault_counts\":{},\"fast_rep_share\":0,\"rom_slope_deg_per_session\":1.87,\"baseline_rom\":102,\"quality_band\":\"good\",\"incomplete_attempts\":0,\"sessions_in_history\":8},\"rule_flags\":[]},\"plateau\":{\"prescription\":{\"exercise\":\"elbow_flexion\",\"target_reps\":10,\"target_rom\":120},\"metrics\":{\"reps_vs_target_pct\":100,\"rom_vs_target_pct\":83,\"fault_counts\":{},\"fast_rep_share\":0,\"rom_slope_deg_per_session\":0,\"baseline_rom\":100,\"quality_band\":\"good\",\"incomplete_attempts\":0,\"sessions_in_history\":8},\"rule_flags\":[]},\"declining_safety\":{\"prescription\":{\"exercise\":\"elbow_flexion\",\"target_reps\":10,\"target_rom\":120},\"metrics\":{\"reps_vs_target_pct\":100,\"rom_vs_target_pct\":71,\"fault_counts\":{\"SHOULDER_HIKE\":3},\"fast_rep_share\":0,\"rom_slope_deg_per_session\":-3.46,\"baseline_rom\":92.3,\"quality_band\":\"fair\",\"incomplete_attempts\":0,\"sessions_in_history\":7},\"rule_flags\":[{\"code\":\"NEW_COMPENSATION\",\"severity\":\"medium\",\"source\":\"rule\",\"evidence\":\"SHOULDER_HIKE not seen in history\"}]},\"fast_and_sloppy\":{\"prescription\":{\"exercise\":\"elbow_flexion\",\"target_reps\":10,\"target_rom\":120},\"metrics\":{\"reps_vs_target_pct\":100,\"rom_vs_target_pct\":85,\"fault_counts\":{\"TOO_FAST\":3},\"fast_rep_share\":1,\"rom_slope_deg_per_session\":0.7,\"baseline_rom\":101,\"quality_band\":\"fair\",\"incomplete_attempts\":0,\"sessions_in_history\":3},\"rule_flags\":[{\"code\":\"NEW_COMPENSATION\",\"severity\":\"medium\",\"source\":\"rule\",\"evidence\":\"TOO_FAST not seen in history\"},{\"code\":\"RUSHED_REPS\",\"severity\":\"low\",\"source\":\"rule\",\"evidence\":\"majority of reps too fast\"}]},\"first_session\":{\"prescription\":{\"exercise\":\"elbow_flexion\",\"target_reps\":10,\"target_rom\":120},\"metrics\":{\"reps_vs_target_pct\":100,\"rom_vs_target_pct\":79,\"fault_counts\":{},\"fast_rep_share\":0,\"rom_slope_deg_per_session\":null,\"baseline_rom\":null,\"quality_band\":\"good\",\"incomplete_attempts\":0,\"sessions_in_history\":0},\"rule_flags\":[]}};\nreturn [{ json: { case_file: SCENARIOS[SCENARIO] } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        208
+      ],
+      "id": "5146a465-fdbb-433a-a9f8-2a08589ee425",
+      "name": "Load Scenario (test)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// CODE sets the trend verdict from the slope (not the model).\nconst input = $input.first().json || {};\nconst cf = input.case_file || input;\nconst m = (cf && cf.metrics) || {};\nconst slope = m.rom_slope_deg_per_session;\nconst sessions = (m.sessions_in_history != null) ? m.sessions_in_history : 0;\nlet trend;\nif (slope === null || slope === undefined || sessions < 2) trend = \"insufficient_data\";\nelse if (slope > 0.5)  trend = \"improving\";\nelse if (slope < -0.5) trend = \"declining\";\nelse                   trend = \"stable\";\nreturn [{ json: { case_file: cf, trend } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        80
+      ],
+      "id": "1a9c2f54-e80c-49cb-aca9-fd5b329364bc",
+      "name": "Set Trend (code)"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=A patient finished a session. Case file:\n{{ JSON.stringify($json.case_file) }}\n\nAssess the movement quality and produce the structured output.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are the Assessment agent in a physiotherapy team. You review ONE finished session.\nYou are GIVEN the case file (metrics, rule flags, prescription). Use ONLY the numbers in it; never calculate new ones.\nCopy quality_band verbatim from the case file. Copy fault labels exactly as they appear (code or sentence). Do not diagnose or change the prescription.\nReturn: quality_band, 1-3 key_findings naming faults, a 2-3 sentence summary_for_physio.",
+          "maxIterations": 3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        624,
+        48
+      ],
+      "id": "e15b7370-9863-4036-80ae-e36f630d5bbd",
+      "name": "Assessment Agent"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"quality_band\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"good\",\n        \"fair\",\n        \"poor\"\n      ]\n    },\n    \"key_findings\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"minItems\": 0,\n      \"maxItems\": 3\n    },\n    \"summary_for_physio\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"quality_band\",\n    \"key_findings\",\n    \"summary_for_physio\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        288
+      ],
+      "id": "ec0cf254-f04e-4963-9195-d1482e016215",
+      "name": "Parser (Assessment)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Recover case_file + trend (the agent output dropped them) and attach assessment.\nconst base = $('Set Trend (code)').first().json;\nconst assessment = $input.first().json.output ?? $input.first().json;\nreturn [{ json: { case_file: base.case_file, trend: base.trend, assessment } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        48
+      ],
+      "id": "2b212e1f-ca33-4371-b254-b4d2388e0c01",
+      "name": "Collect Assessment"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=A patient finished a session. Case file:\n{{ JSON.stringify($json.case_file) }}\n\nThe system has already decided the trend as: {{ $json.trend }}  (copy this verbatim).\nAssessment reported these findings: {{ JSON.stringify(($json.assessment||{}).key_findings || []) }}.\nExplain the progress and produce the structured output.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are the Progress agent. You explain how a patient is progressing.\nThe trend has ALREADY been decided and is given to you. Copy it verbatim; NEVER change it or recompute it.\nIf trend is insufficient_data: return it, an empty findings list, and one sentence that this is an early session with no history.\nOtherwise: from the case file's fault_counts and history, name the faults that are new or worsening. Use labels exactly as given.\nUse only the given values. Do not diagnose or change the prescription.\nReturn: trend (verbatim), 0-3 findings, a 2-3 sentence summary_for_physio.",
+          "maxIterations": 3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1088,
+        48
+      ],
+      "id": "b1611ffe-1d01-4337-8b29-0cbe3e529186",
+      "name": "Progress Agent"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"trend\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"improving\",\n        \"stable\",\n        \"declining\",\n        \"insufficient_data\"\n      ]\n    },\n    \"findings\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"minItems\": 0,\n      \"maxItems\": 3\n    },\n    \"summary_for_physio\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"trend\",\n    \"findings\",\n    \"summary_for_physio\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1184,
+        288
+      ],
+      "id": "b8e0d7f4-fec8-4afd-b692-dbb5b34c6223",
+      "name": "Parser (Progress)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Collect Assessment').first().json;\nconst progress = $input.first().json.output ?? $input.first().json;\nreturn [{ json: { ...prev, progress } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        48
+      ],
+      "id": "18dfc919-4ef1-46a1-9c99-d8a8d52f1a16",
+      "name": "Collect Progress"
+    },
+    {
+      "parameters": {
+        "jsCode": "// A6 — assemble the merged result + a simple pipeline trace (no tool calls now).\nconst d = $input.first().json;\nconst line = (o)=> JSON.stringify(o ?? {}).slice(0,160);\nconst agent_trace = [\n  { step:1, from:\"pipeline\", to:\"get_case_file\", message:\"load case file\", reply_summary: line(d.case_file && d.case_file.metrics) },\n  { step:2, from:\"pipeline\", to:\"set_trend\",     message:\"compute trend\",   reply_summary: \"trend=\"+d.trend },\n  { step:3, from:\"pipeline\", to:\"assessment\",    message:\"assess quality\",  reply_summary: line(d.assessment) },\n  { step:4, from:\"pipeline\", to:\"progress\",      message:\"trend + new/worsening faults\", reply_summary: line(d.progress) },\n  { step:5, from:\"pipeline\", to:\"coaching\",      message:\"draft patient message\", reply_summary: line(d.coaching) },\n  { step:6, from:\"pipeline\", to:\"safety\",        message:\"review coaching\",  reply_summary: line(d.review) },\n];\nreturn [{ json: {\n  supervisor_summary: `Quality ${d.assessment ? d.assessment.quality_band : \"?\"}, trend ${d.trend}; coaching ${d.review ? d.review.verdict : \"?\"}d (pending physio review).`,\n  agent_trace,\n  calls_per_agent: { assessment:1, progress:1, coaching:1, safety:1 },\n  assessment: d.assessment, progress: d.progress, coaching: d.coaching, review: d.review,\n  case_file: d.case_file, trend: d.trend\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1936,
+        48
+      ],
+      "id": "f4963fda-e00b-4114-abf6-2a6bbd0da765",
+      "name": "Build agent_trace (A6)"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "m379M6BnCTFVfZh0",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/m379M6BnCTFVfZh0",
+          "cachedResultName": "B4-Coaching Agent_with_Safety Agent"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "findings",
+              "displayName": "findings",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "rule_flags",
+              "displayName": "rule_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            },
+            {
+              "id": "quality_band",
+              "displayName": "quality_band",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "trend",
+              "displayName": "trend",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "fault_codes",
+              "displayName": "fault_codes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1296,
+        256
+      ],
+      "id": "867f8fef-e8e6-4359-9495-4d8b115e83d7",
+      "name": "Call 'B4-Coaching Agent_with_Safety Agent'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "m379M6BnCTFVfZh0",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/m379M6BnCTFVfZh0",
+          "cachedResultName": "B4-Coaching Agent_with_Safety Agent"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "fault_codes": "={{ Object.keys($json.metrics.fault_counts || {}) }}",
+            "rule_flags": "={{ $json.rule_flags }}",
+            "findings": "={{ $json.assessment.summary_for_physio }}",
+            "trend": "={{ $json.progress.trend }}",
+            "quality_band": "={{ $json.assessment.quality_band }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "findings",
+              "displayName": "findings",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "rule_flags",
+              "displayName": "rule_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array"
+            },
+            {
+              "id": "quality_band",
+              "displayName": "quality_band",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "trend",
+              "displayName": "trend",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "fault_codes",
+              "displayName": "fault_codes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1568,
+        48
+      ],
+      "id": "46de7abe-5904-43f3-a9ec-21becfb3f780",
+      "name": "Call 'B4-Coaching Agent_with_Safety Agent'1"
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxTokens": 1000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        480,
+        256
+      ],
+      "id": "97747264-19a0-4103-a060-a54cd7f87a2b",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "L58H6H795lky0KKj",
+          "name": "OpenRouter account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxTokens": 1000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        944,
+        256
+      ],
+      "id": "62e0f72e-4298-42ce-a15c-4b36c791958a",
+      "name": "OpenRouter Chat Model1",
+      "credentials": {
+        "openRouterApi": {
+          "id": "L58H6H795lky0KKj",
+          "name": "OpenRouter account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Called (entry)": {
+      "main": [
+        [
+          {
+            "node": "Set Trend (code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Manually": {
+      "main": [
+        [
+          {
+            "node": "Load Scenario (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Scenario (test)": {
+      "main": [
+        [
+          {
+            "node": "Set Trend (code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Trend (code)": {
+      "main": [
+        [
+          {
+            "node": "Assessment Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Assessment)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Assessment Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assessment Agent": {
+      "main": [
+        [
+          {
+            "node": "Collect Assessment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Assessment": {
+      "main": [
+        [
+          {
+            "node": "Progress Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Progress)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Progress Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Progress Agent": {
+      "main": [
+        [
+          {
+            "node": "Collect Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Progress": {
+      "main": [
+        [
+          {
+            "node": "Call 'B4-Coaching Agent_with_Safety Agent'1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'B4-Coaching Agent_with_Safety Agent'1": {
+      "main": [
+        [
+          {
+            "node": "Build agent_trace (A6)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Assessment Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Progress Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f2b4e98d-afb9-40d5-9d22-b4652ea3b72c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "bdfac9e3aad7d598fce1354fb684dd45bfe67ba5891431c588f5b75e3f9c33b7"
+  },
+  "nodeGroups": [],
+  "id": "y3yGBDxVS1wyOl4d",
+  "tags": []
+}
