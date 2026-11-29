@@ -39,12 +39,15 @@ export default function RealExerciseSession() {
 
   function speak(text, priority = false) {
     if (!voiceRef.current || !text || !('speechSynthesis' in window)) return
-    const synth = window.speechSynthesis
-    if (priority) synth.cancel()
-    else if (synth.speaking) return
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.rate = 0.95
-    synth.speak(utterance)
+    // Optional speech must not interrupt the frame loop on unsupported browsers.
+    try {
+      const synth = window.speechSynthesis
+      if (priority) synth.cancel()
+      else if (synth.speaking) return
+      const utterance = new SpeechSynthesisUtterance(text)
+      utterance.rate = 0.95
+      synth.speak(utterance)
+    } catch { /* camera analysis remains usable without speech */ }
   }
 
   // Same spoken cues as demo_cv.py: phase prompts, rep count, quality and fault hints.
@@ -93,7 +96,7 @@ export default function RealExerciseSession() {
 
   function cleanup() {
     generation.current += 1
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+    try { window.speechSynthesis?.cancel() } catch { /* optional speech */ }
     clearTimeout(timer.current)
     releaseCamera()
     const id = sessionId.current
@@ -142,9 +145,10 @@ export default function RealExerciseSession() {
           const w = element.videoWidth * scale, h = element.videoHeight * scale
           ctx.fillStyle = 'black'; ctx.fillRect(0, 0, 640, 480)
           ctx.drawImage(element, (640 - w) / 2, (480 - h) / 2, w, h)
-          const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.7))
+          let jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.7))
+          if (jpeg && jpeg.size > 256 * 1024) jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.4))
           if (run !== generation.current) return
-          if (!jpeg) throw new Error('Could not capture a camera frame.')
+          if (!jpeg || jpeg.size > 256 * 1024) throw new Error('Could not capture a camera frame within the 256 KiB limit.')
           const response = await patientClient.post(`/patient/me/ai-sessions/${data.session_id}/frame`, jpeg, {
             headers: { 'Content-Type': 'image/jpeg' }, timeout: 25000,
           })
@@ -246,7 +250,7 @@ export default function RealExerciseSession() {
           I agree to send camera frames to the AI server for this research session.
         </label>
         <label className="block">
-          <input type="checkbox" checked={voice} onChange={e => { setVoice(e.target.checked); if (!e.target.checked) window.speechSynthesis?.cancel() }} className="mr-2" />
+          <input type="checkbox" checked={voice} onChange={e => { setVoice(e.target.checked); if (!e.target.checked) { try { window.speechSynthesis?.cancel() } catch { /* optional speech */ } } }} className="mr-2" />
           Spoken guidance (voice instructions and rep count)
         </label>
         {chosenExercise ? (

@@ -30,16 +30,16 @@ def load_research_pipeline():
     from angles_world import mask_world_like
     from calibration import apply_calibration
     from vision.gap_fill import fill_gaps
-    source = (ROOT / 'demo_cv.py').read_text()
+    source = (ROOT / 'demo_cv.py').read_text(encoding='utf-8-sig')
     tree = ast.parse(source, filename=str(ROOT / 'demo_cv.py'))
-    names = {'AnglePipeline', 'resolve_angle_method'}
+    names = {'AnglePipeline', 'resolve_angle_method', '_curve_joint'}
     constants = {'WINDOW', 'SPIKE_WINDOW'}
     selected = [node for node in tree.body if
                 isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in names or
                 isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in constants for t in node.targets)]
-    if len(selected) != 4:
+    if len(selected) != 5:
         raise RuntimeError('Research entry points changed; adapter review required')
-    namespace = dict(np=np, deque=deque, os=os, mask_low_visibility=mask_low_visibility,
+    namespace = dict(np=np, deque=deque, os=os, json=json, mask_low_visibility=mask_low_visibility,
                      OneEuroFilter=OneEuroFilter, angle=angle, mask_world_like=mask_world_like,
                      apply_calibration=apply_calibration, fill_gaps=fill_gaps)
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(ROOT / 'demo_cv.py'), 'exec'), namespace)
@@ -82,13 +82,15 @@ class ResearchSession:
         kind = 'elbow' if exercise == 'elbow_flexion' else 'shoulder'
         cfg = load_config(str(ROOT / 'config.yaml'))
         Pipeline, resolve = load_research_pipeline()
-        variant, model, curve = resolve(None, None, None, cfg.get('angle'), exercise=kind)
-        # A configured elbow ML model must exist; do not advertise a missing model as ML.
-        if kind == 'elbow' and cfg.get('angle', {}).get('method') == 'ML' and variant != 'ML':
-            raise RuntimeError('Configured elbow model unavailable')
+        variant, model, curve = resolve(None, None, None, cfg.get('angle'), exercise=kind,
+                                        shoulder_cfg=cfg.get('shoulder_angle'))
+        # Never silently report a configured but missing ML model as available.
+        angle_cfg = cfg.get('angle' if kind == 'elbow' else 'shoulder_angle') or {}
+        if angle_cfg.get('method') == 'ML' and variant != 'ML':
+            raise RuntimeError(f'Configured {kind} model unavailable; check model and metadata files')
         self.pipe = Pipeline(JOINTS[kind][side], variant, SIZE, 20.0, cfg['visibility_threshold'],
                              cfg['max_gap_frames'], load_params(curve) if curve else None,
-                             side=side, iml_model=model)
+                             side=side, iml_model=model, exercise=kind)
         self.research_exercise = ('elbow_flexion_left' if kind == 'elbow' and side == 'left' else
                                   'elbow_flexion' if kind == 'elbow' else
                                   'shoulder_abduction_right' if side == 'right' else 'shoulder_abduction')
@@ -230,12 +232,14 @@ def main():
     with contextlib.redirect_stdout(sys.stderr):
         if '--probe' in sys.argv:
             import numpy as np
-            session = ResearchSession('elbow_flexion', 'right', 1)
-            try:
-                session.process_frame(np.zeros((480, 640, 3), dtype=np.uint8), 0.0)
-                result = {'available': True, 'mode': 'research_pipeline'}
-            finally:
-                session.close()
+            for exercise in ('elbow_flexion', 'shoulder_abduction'):
+                session = ResearchSession(exercise, 'right', 1)
+                try:
+                    session.process_frame(np.zeros((480, 640, 3), dtype=np.uint8), 0.0)
+                    print(f'Probe OK: {exercise} ({session.variant})', file=sys.stderr)
+                finally:
+                    session.close()
+            result = {'available': True, 'mode': 'research_pipeline'}
             output.write(json.dumps(result) + '\n'); output.flush()
             return
         session = None

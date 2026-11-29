@@ -6,11 +6,11 @@ import sys
 
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ai_adapter import Worker, AIError
+from ai_adapter import Worker, AIError, resolve_ai_python
 
 pytestmark = pytest.mark.skipif(os.getenv('RUN_AI_RUNTIME_TESTS') != '1', reason='Real MediaPipe needs a compatible runtime and OS graphics access')
 ROOT = Path(__file__).resolve().parents[2]
-PYTHON = str(ROOT / '.venv-ai/bin/python')
+PYTHON = str(resolve_ai_python())
 
 
 @pytest.mark.parametrize('exercise,side', [('elbow_flexion', 'left'), ('shoulder_abduction', 'right')])
@@ -19,7 +19,7 @@ def test_real_workers_no_pose_no_results_and_bad_frame_recovery(exercise, side):
     try:
         ready = worker.call(dict(op='start', exercise=exercise, side=side, target_reps=2))
         assert ready['source']['pipeline'] == 'research_pipeline'
-        assert ready['source']['variant'] == ('ML' if exercise == 'elbow_flexion' else 'A')
+        assert ready['source']['variant'] == 'ML'
         assert not {'DATABASE_URL', 'PATIENT_JWT_SECRET', 'CLINICIAN_JWT_SECRET'} & set(worker.env)
         with pytest.raises(AIError) as error:
             worker.call(dict(op='frame', jpeg=base64.b64encode(b'bad jpeg').decode(), timestamp=0))

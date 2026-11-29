@@ -9,12 +9,18 @@ export default function PatientSession() {
 
   const patient = usePatient()
   const [ai, setAI] = useState(null)
+  const [aiCheck, setAiCheck] = useState(0)
   const [lastSession, setLastSession] = useState(null)
   const [error, setError] = useState('')
   const [coaching, setCoaching] = useState(null)
   useEffect(() => {
     let active = true
-    patientApi.aiStatus().then(({ data }) => { if (active) setAI(data) }).catch(() => { if (active) setAI({ available: false, reason: 'Could not check AI availability.' }) })
+    setAI(null)
+    patientApi.aiStatus().then(({ data }) => { if (active) setAI(data) }).catch(() => { if (active) setAI({ available: false, reason: 'Could not check AI availability. Check the backend terminal and retry.' }) })
+    return () => { active = false }
+  }, [aiCheck])
+  useEffect(() => {
+    let active = true
     patientApi.lastSession().then(({ data }) => {
       if (active) setLastSession(data)
     }).catch(() => { if (active) setError('Could not load session history.') })
@@ -290,6 +296,12 @@ export default function PatientSession() {
             <p className="my-3 text-sm text-slate-300">
               {ai?.available ? 'Choose an exercise and arm. Your camera opens on the next page.' : (ai?.reason || 'Checking the AI runtime…')}
             </p>
+            {ai && !ai.available && (
+              <div className="mb-4 rounded border border-amber-700 p-3 text-sm text-amber-200" role="status">
+                <p>Real camera exercises require a working AI runtime. In the project terminal, run <code>python scripts/run_web_ai.py --check</code>. Restart the backend if configuration changed, then retry.</p>
+                <button type="button" onClick={() => setAiCheck(n => n + 1)} className="mt-3 rounded bg-blue-600 px-4 py-2 text-white">Retry AI runtime check</button>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               {[['elbow_flexion', 'Elbow', 'left'], ['elbow_flexion', 'Elbow', 'right'],
                 ['shoulder_abduction', 'Shoulder', 'left'], ['shoulder_abduction', 'Shoulder', 'right']].map(([exercise, label, side]) => (
