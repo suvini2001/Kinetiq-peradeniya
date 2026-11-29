@@ -1,0 +1,4 @@
+project/data/iml_*.txt -text
+project/data/iml_*.txt.json -text
+*.npz binary
+*.pdf binary

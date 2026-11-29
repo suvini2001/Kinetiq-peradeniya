@@ -20,3 +20,66 @@ __pycache__/
 .pytest_cache/
 node_modules/
 dist/
+@'
+# Python environments
+.venv/
+.venv-*/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Frontend
+node_modules/
+dist/
+test-results/
+playwright-report/
+
+# Private session data
+session_log.json
+session_launch.log
+offline_queue.json
+live_frame_log.csv
+uploads_chunks/
+
+# Participant recordings
+project/data/healthy/
+project/data/abnormal/
+project/data/test_*/
+project/data/user_calibration.json
+project/data/*.mp4
+
+# Restricted datasets
+dataset/
+results/
+fit3d dataset/
+project/data/fit3d/
+project/data/calib_pairs_fit3d.npz
+project/data/calib_pairs_all.npz
+project/data/population_curve_fit3d.json
+
+# Databases and logs
+*.db
+*.sqlite*
+*.sql
+*.dump
+*.log
+
+# MLflow
+mlruns/
+mlartifacts/
+
+# Local demo
+.local-ai-demo/
+.local-ai-cache/
+
+# Temporary files
+*.patch
+*.orig
+*.nore
