@@ -1,5 +1,5 @@
 {
-  "name": "PhysioTrack Integration — session-completed",
+  "name": "PhysioTrack Integration \u2014 session-completed (real agents)",
   "nodes": [
     {
       "parameters": {
@@ -21,7 +21,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "/**\n * metrics.js — n8n Code node, run mode \"Run Once for All Items\".\n * A1 (analysis path). Computes every number the agents and the rule-flags node read.\n *\n * Input:  one session.completed event (see agents/contract/session_event.v1.schema.json)\n * Output: { ev, metrics } — get_case_file adds the rule flags and prescription on top of this.\n *\n * It reads the event whether it arrives wrapped as { body: {...} } (behind the webhook)\n * or bare (when you pin a fixture and run it from a Manual Trigger), so the same node\n * works in the live flow and in standalone tests.\n */\n\n// ── thresholds: placeholders until a physio agrees them; they live ONLY here ──\nconst CONFIG = {\n  fastRepMaxSeconds: 1.0,                 // a rep shorter than this counts as \"fast\"\n  baselineSessions:  3,                   // how many past sessions define the baseline\n  slopeMinSessions:  3,                   // need at least this many points for a trend slope\n  quality: { good: 0.75, fair: 0.50 },    // mean_quality >= good -> \"good\", >= fair -> \"fair\", else \"poor\"\n};\n\n// ── read the event, wrapped or bare ──\nconst input = $input.first().json;\nconst ev   = input && input.body ? input.body : input;\nconst s    = ev.session || {};\nconst rx   = ev.prescription || {};\nconst reps = Array.isArray(s.reps) ? s.reps : [];\nconst hist = Array.isArray(ev.history) ? ev.history : [];   // newest first (history[0] = most recent past session)\n\n// ── helpers ──\nconst round0 = (x) => (x === null ? null : Math.round(x));\nconst round1 = (x) => (x === null ? null : +x.toFixed(1));\nconst round2 = (x) => (x === null ? null : +x.toFixed(2));\nconst pct    = (num, den) => (den ? (100 * num) / den : null);   // null, never Infinity, when target is 0 or missing\nconst isNum  = (v) => typeof v === \"number\" && !Number.isNaN(v);\n\n// ── fault counts across this session's reps, keyed by stable fault code ──\nconst faultCounts = {};\nfor (const r of reps) {\n  for (const f of (r.faults || [])) {\n    if (f && f.code) faultCounts[f.code] = (faultCounts[f.code] || 0) + 1;\n  }\n}\n\n// ── fast-rep share ──\nconst fastReps     = reps.filter((r) => isNum(r.duration_s) && r.duration_s < CONFIG.fastRepMaxSeconds).length;\nconst fastRepShare = reps.length ? round2(fastReps / reps.length) : null;\n\n// ── ROM slope over history + this session (least squares, oldest first) ──\n// series goes oldest -> newest: past sessions (history reversed) then this session.\nconst series = [...hist].reverse()\n  .map((h) => h.mean_rom)\n  .concat([s.mean_rom])\n  .filter(isNum);\nlet slope = null;\nconst n = series.length;\nif (n >= CONFIG.slopeMinSessions) {\n  const xMean = (n - 1) / 2;\n  const yMean = series.reduce((a, b) => a + b, 0) / n;\n  let num = 0, den = 0;\n  series.forEach((y, x) => { num += (x - xMean) * (y - yMean); den += (x - xMean) ** 2; });\n  slope = den ? round2(num / den) : null;\n}\n\n// ── baseline: mean ROM of the N sessions just before this one (history is newest first) ──\nconst baseWin = hist.slice(0, CONFIG.baselineSessions).map((h) => h.mean_rom).filter(isNum);\nconst baselineRom = baseWin.length ? round1(baseWin.reduce((a, b) => a + b, 0) / baseWin.length) : null;\n\n// ── quality band from mean_quality ──\nlet qualityBand = null;\nif (isNum(s.mean_quality)) {\n  qualityBand = s.mean_quality >= CONFIG.quality.good ? \"good\"\n              : s.mean_quality >= CONFIG.quality.fair ? \"fair\"\n              : \"poor\";\n}\n\n// ── assemble ──\nconst metrics = {\n  reps_vs_target_pct:        round0(pct(s.total_reps, rx.target_reps)),\n  rom_vs_target_pct:         round0(pct(s.mean_rom, rx.target_rom)),\n  fault_counts:              faultCounts,\n  fast_rep_share:            fastRepShare,\n  rom_slope_deg_per_session: slope,          // null when fewer than slopeMinSessions points\n  baseline_rom:              baselineRom,     // null when there is no history\n  quality_band:              qualityBand,     // null when mean_quality is missing\n  incomplete_attempts:       isNum(s.incomplete_attempts) ? s.incomplete_attempts : 0,\n  sessions_in_history:       hist.length,\n};\n\nreturn [{ json: { ev, metrics } }];\n"
+        "jsCode": "/**\n * metrics.js \u2014 n8n Code node, run mode \"Run Once for All Items\".\n * A1 (analysis path). Computes every number the agents and the rule-flags node read.\n *\n * Input:  one session.completed event (see agents/contract/session_event.v1.schema.json)\n * Output: { ev, metrics } \u2014 get_case_file adds the rule flags and prescription on top of this.\n *\n * It reads the event whether it arrives wrapped as { body: {...} } (behind the webhook)\n * or bare (when you pin a fixture and run it from a Manual Trigger), so the same node\n * works in the live flow and in standalone tests.\n */\n\n// \u2500\u2500 thresholds: placeholders until a physio agrees them; they live ONLY here \u2500\u2500\nconst CONFIG = {\n  fastRepMaxSeconds: 1.0,                 // a rep shorter than this counts as \"fast\"\n  baselineSessions:  3,                   // how many past sessions define the baseline\n  slopeMinSessions:  3,                   // need at least this many points for a trend slope\n  quality: { good: 0.75, fair: 0.50 },    // mean_quality >= good -> \"good\", >= fair -> \"fair\", else \"poor\"\n};\n\n// \u2500\u2500 read the event, wrapped or bare \u2500\u2500\nconst input = $input.first().json;\nconst ev   = input && input.body ? input.body : input;\nconst s    = ev.session || {};\nconst rx   = ev.prescription || {};\nconst reps = Array.isArray(s.reps) ? s.reps : [];\nconst hist = Array.isArray(ev.history) ? ev.history : [];   // newest first (history[0] = most recent past session)\n\n// \u2500\u2500 helpers \u2500\u2500\nconst round0 = (x) => (x === null ? null : Math.round(x));\nconst round1 = (x) => (x === null ? null : +x.toFixed(1));\nconst round2 = (x) => (x === null ? null : +x.toFixed(2));\nconst pct    = (num, den) => (den ? (100 * num) / den : null);   // null, never Infinity, when target is 0 or missing\nconst isNum  = (v) => typeof v === \"number\" && !Number.isNaN(v);\n\n// \u2500\u2500 fault counts across this session's reps, keyed by stable fault code \u2500\u2500\nconst faultCounts = {};\nfor (const r of reps) {\n  for (const f of (r.faults || [])) {\n    if (f && f.code) faultCounts[f.code] = (faultCounts[f.code] || 0) + 1;\n  }\n}\n\n// \u2500\u2500 fast-rep share \u2500\u2500\nconst fastReps     = reps.filter((r) => isNum(r.duration_s) && r.duration_s < CONFIG.fastRepMaxSeconds).length;\nconst fastRepShare = reps.length ? round2(fastReps / reps.length) : null;\n\n// \u2500\u2500 ROM slope over history + this session (least squares, oldest first) \u2500\u2500\n// series goes oldest -> newest: past sessions (history reversed) then this session.\nconst series = [...hist].reverse()\n  .map((h) => h.mean_rom)\n  .concat([s.mean_rom])\n  .filter(isNum);\nlet slope = null;\nconst n = series.length;\nif (n >= CONFIG.slopeMinSessions) {\n  const xMean = (n - 1) / 2;\n  const yMean = series.reduce((a, b) => a + b, 0) / n;\n  let num = 0, den = 0;\n  series.forEach((y, x) => { num += (x - xMean) * (y - yMean); den += (x - xMean) ** 2; });\n  slope = den ? round2(num / den) : null;\n}\n\n// \u2500\u2500 baseline: mean ROM of the N sessions just before this one (history is newest first) \u2500\u2500\nconst baseWin = hist.slice(0, CONFIG.baselineSessions).map((h) => h.mean_rom).filter(isNum);\nconst baselineRom = baseWin.length ? round1(baseWin.reduce((a, b) => a + b, 0) / baseWin.length) : null;\n\n// \u2500\u2500 quality band from mean_quality \u2500\u2500\nlet qualityBand = null;\nif (isNum(s.mean_quality)) {\n  qualityBand = s.mean_quality >= CONFIG.quality.good ? \"good\"\n              : s.mean_quality >= CONFIG.quality.fair ? \"fair\"\n              : \"poor\";\n}\n\n// \u2500\u2500 assemble \u2500\u2500\nconst metrics = {\n  reps_vs_target_pct:        round0(pct(s.total_reps, rx.target_reps)),\n  rom_vs_target_pct:         round0(pct(s.mean_rom, rx.target_rom)),\n  fault_counts:              faultCounts,\n  fast_rep_share:            fastRepShare,\n  rom_slope_deg_per_session: slope,          // null when fewer than slopeMinSessions points\n  baseline_rom:              baselineRom,     // null when there is no history\n  quality_band:              qualityBand,     // null when mean_quality is missing\n  incomplete_attempts:       isNum(s.incomplete_attempts) ? s.incomplete_attempts : 0,\n  sessions_in_history:       hist.length,\n};\n\nreturn [{ json: { ev, metrics } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -210,62 +210,6 @@
     },
     {
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "const prev=$input.first().json; return [{json:{...prev,coaching:{patient_message:\"Nice work finishing your set today. Keep your shoulder relaxed and move slowly and smoothly. Your physiotherapist will review your progress.\",cue_ids:[\"cue_shoulder_down\",\"cue_slow_down\"],rounds_used:1,status:\"pending_review\"}}}];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1360,
-        -20
-      ],
-      "id": "Coaching- (st-ub)0-0000-0000000000000000",
-      "name": "Coaching (stub)"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "const prev=$input.first().json; return [{json:{...prev,review:{verdict:\"approve\",issues:[],extra_flags:[]}}}];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1540,
-        -20
-      ],
-      "id": "Safety (-stub-)000-0000-0000000000000000",
-      "name": "Safety (stub)"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "const d=$input.first().json; const line=(o)=>JSON.stringify(o??{}).slice(0,160);\nconst agent_trace=[{step:1,to:\"get_case_file\",reply_summary:line(d.case_file&&d.case_file.metrics)},{step:2,to:\"set_trend\",reply_summary:\"trend=\"+d.trend},{step:3,to:\"assessment\",reply_summary:line(d.assessment)},{step:4,to:\"progress\",reply_summary:line(d.progress)},{step:5,to:\"coaching\",reply_summary:line(d.coaching)},{step:6,to:\"safety\",reply_summary:line(d.review)}];\nreturn [{json:{assessment:d.assessment,progress:d.progress,coaching:d.coaching,review:d.review,case_file:d.case_file,trend:d.trend,agent_trace}}];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1720,
-        -20
-      ],
-      "id": "Build ag-ent_-trac-e000-0000000000000000",
-      "name": "Build agent_trace"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// Build the insights payload the backend callback expects.\nconst d=$input.first().json; const ev=$('Webhook').first().json.body||{};\nconst m=(d.case_file&&d.case_file.metrics)||{}; const flags=(d.case_file&&d.case_file.rule_flags)||[];\nreturn [{json:{\n  contract_version:\"1.0\",\n  request_id: ev.request_id,\n  session_id: ev.session && ev.session.session_id,\n  metrics:{reps_vs_target_pct:m.reps_vs_target_pct,rom_vs_target_pct:m.rom_vs_target_pct,fault_counts:m.fault_counts,rom_slope_deg_per_session:m.rom_slope_deg_per_session,sessions_in_history:m.sessions_in_history},\n  assessment:{quality_band:(d.assessment||{}).quality_band,key_findings:(d.assessment||{}).key_findings,summary_for_physio:(d.assessment||{}).summary_for_physio},\n  progress:{trend:d.trend,findings:(d.progress||{}).findings,summary_for_physio:(d.progress||{}).summary_for_physio},\n  review:{needs_physio_attention:flags.some(f=>f.severity==='high'),flags},\n  coaching:d.coaching,\n  agent_trace:d.agent_trace,\n  meta:{workflow_version:\"int-1\"}\n}}];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1900,
-        -20
-      ],
-      "id": "Shape In-sigh-ts00-0000-0000000000000000",
-      "name": "Shape Insights"
-    },
-    {
-      "parameters": {
         "method": "POST",
         "url": "=http://host.docker.internal:8000/api/sessions/{{ $json.session_id }}/insights",
         "sendHeaders": true,
@@ -290,6 +234,182 @@
       ],
       "id": "http0000-0000-0000-0000-0000000000000000",
       "name": "POST insights to API"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d=$('Collect Progress').first().json;\nconst cf=d.case_file||{}; const a=d.assessment||{}; const p=d.progress||{}; const m=cf.metrics||{};\nreturn [{json:{\n  case_file:cf, trend:d.trend, assessment:a, progress:p,\n  coaching_input:{\n    findings:[a.summary_for_physio||\"\", p.summary_for_physio||\"\"].filter(Boolean).join(\"\\n\"),\n    rule_flags:cf.rule_flags||[],\n    quality_band:a.quality_band||\"unknown\",\n    trend:p.trend||d.trend||\"unknown\",\n    fault_codes:Object.keys(m.fault_counts||{})\n  }\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        -20
+      ],
+      "id": "PrepareC-oach-ingI-nput-------------",
+      "name": "Prepare Coaching Input"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are drafting a short coaching message for a physiotherapy patient after a session.\\nFindings:\\n{{ $json.coaching_input.findings }}\\nQuality band: {{ $json.coaching_input.quality_band }}\\nTrend: {{ $json.coaching_input.trend }}\\nRule flags: {{ JSON.stringify($json.coaching_input.rule_flags) }}\\nFault codes: {{ JSON.stringify($json.coaching_input.fault_codes) }}\\n\\nWrite an encouraging, plain-language message of 2-4 sentences, then produce the structured output.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are the Coaching agent. Address ONLY movement cues: posture, tempo, range of motion. Never diagnose, never mention medication, never change the prescription, never include specific numbers, degrees, rep counts or percentages, and never promise recovery. Use the fault codes and findings to pick cues. Set status to pending_review for a normal safe draft; use needs_physio_rewrite if you cannot produce a safe message. NEVER mark your own output as approved \u2014 only the human physiotherapist approves.",
+          "maxIterations": 3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1360,
+        -20
+      ],
+      "id": "Coaching-Agen-t---------------------",
+      "name": "Coaching Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        180
+      ],
+      "id": "Gemini(C-oach-ing)------------------",
+      "name": "Gemini (Coaching)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gemini account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"patient_message\": {\n      \"type\": \"string\"\n    },\n    \"cue_ids\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"rounds_used\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 2\n    },\n    \"status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"pending_review\",\n        \"needs_physio_rewrite\"\n      ]\n    }\n  },\n  \"required\": [\n    \"patient_message\",\n    \"cue_ids\",\n    \"rounds_used\",\n    \"status\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1520,
+        180
+      ],
+      "id": "Parser(C-oach-ing)------------------",
+      "name": "Parser (Coaching)"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const base=$('Prepare Coaching Input').first().json;\nlet c=$input.first().json.output??$input.first().json;\nif(typeof c==='string'){try{c=JSON.parse(c);}catch(e){c=null;}}\nconst ok=c&&typeof c==='object'&&typeof c.patient_message==='string'&&Array.isArray(c.cue_ids)&&['pending_review','needs_physio_rewrite'].includes(c.status);\nif(!ok){c={patient_message:\"\",cue_ids:[],rounds_used:0,status:\"needs_physio_rewrite\"};}\nreturn [{json:{case_file:base.case_file,trend:base.trend,assessment:base.assessment,progress:base.progress,coaching_input:base.coaching_input,coaching:c}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -20
+      ],
+      "id": "CollectC-oach-ing-------------------",
+      "name": "Collect Coaching"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const base=$('Collect Coaching').first().json;\nreturn [{json:{...base}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1720,
+        -20
+      ],
+      "id": "PrepareS-afet-yInp-ut---------------",
+      "name": "Prepare Safety Input"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Review this coaching message for a physiotherapy patient.\\nDraft message:\\n{{ $json.coaching.patient_message }}\\nRule flags: {{ JSON.stringify($json.coaching_input.rule_flags) }}\\nCue IDs: {{ JSON.stringify($json.coaching.cue_ids) }}\\n\\nDecide whether the draft is safe to show the patient after physiotherapist review, then produce the structured verdict.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are the Safety agent. Approve ONLY if the draft avoids diagnosis, medication, prescription changes, specific numbers or targets, and any promise of recovery, and stays within movement cues. If it violates any rule, return verdict reject and list the issues. Return verdict and issues (and optional extra_flags).",
+          "maxIterations": 2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1900,
+        -20
+      ],
+      "id": "SafetyAg-ent------------------------",
+      "name": "Safety Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1880,
+        180
+      ],
+      "id": "Gemini(S-afet-y)--------------------",
+      "name": "Gemini (Safety)",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gemini account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"approve\",\n        \"reject\"\n      ]\n    },\n    \"issues\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"extra_flags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    }\n  },\n  \"required\": [\n    \"verdict\",\n    \"issues\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2060,
+        180
+      ],
+      "id": "Parser(S-afet-y)--------------------",
+      "name": "Parser (Safety)"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const base=$('Collect Coaching').first().json;\nlet s=$input.first().json.output??$input.first().json;\nif(typeof s==='string'){try{s=JSON.parse(s);}catch(e){s={verdict:'unknown',issues:[]};}}\nif(!s||typeof s!=='object'){s={verdict:'unknown',issues:[]};}\nreturn [{json:{...base,safety:s}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -20
+      ],
+      "id": "CollectS-afet-y---------------------",
+      "name": "Collect Safety"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d=$('Collect Safety').first().json;\nconst ev=$('Webhook').first().json.body||{};\nconst cf=d.case_file||{}; const m=cf.metrics||{};\nconst flags=Array.isArray(cf.rule_flags)?cf.rule_flags:[];\nconst a=d.assessment||{}; const p=d.progress||{}; const c=d.coaching||{}; const safety=d.safety||{};\nconst message=(c.patient_message||\"\").trim();\nconst errors=[];\nif(!ev.request_id||!(ev.session&&ev.session.session_id)) throw new Error(\"Missing session identifiers\");\nif(!message) errors.push(\"Empty coaching output\");\nif(safety.verdict!==\"approve\") errors.push(\"Safety Agent did not approve the draft\");\nif(c.status!==\"pending_review\") errors.push(\"Coaching requires manual review\");\nif(!a.summary_for_physio||!p.summary_for_physio) errors.push(\"Incomplete agent results\");\nconst highRisk=flags.some(f=>f&&f.severity===\"high\");\nif(highRisk) errors.push(\"High-risk case requires clinician review\");\nif(![\"good\",\"fair\",\"poor\"].includes(a.quality_band)) errors.push(\"Missing measurement quality\");\nif(a.quality_band===\"poor\") errors.push(\"Poor measurement quality\");\nconst restricted=[/diagnos/i,/medication/i,/increase.*reps/i,/change.*prescription/i,/will recover/i,/will improve/i,/\\d+\\s*(degrees?|reps?|repetitions?|%|\u00b0)/i];\nif(restricted.some(r=>r.test(message))) errors.push(\"Potentially unsupported coaching\");\nconst needsReview=errors.length>0;\nconst onlyGate=needsReview&&safety.verdict===\"approve\"&&c.status===\"pending_review\"&&message!==\"\";\nreturn [{json:{\n  contract_version:\"1.0\",\n  request_id:ev.request_id,\n  session_id:ev.session.session_id,\n  metrics:m,\n  assessment:{quality_band:a.quality_band||\"unknown\",key_findings:a.key_findings||[],summary_for_physio:a.summary_for_physio||\"\"},\n  progress:{trend:p.trend||d.trend||\"unknown\",findings:p.findings||[],summary_for_physio:p.summary_for_physio||\"\"},\n  review:{needs_physio_attention:needsReview||highRisk,flags,safety_verdict:safety.verdict||\"unknown\",safety_issues:safety.issues||[]},\n  coaching:{patient_message:needsReview?\"\":message,cue_ids:c.cue_ids||[],status:needsReview?(onlyGate?\"fallback\":\"needs_physio_rewrite\"):\"pending_review\"},\n  agent_trace:[\n    {step:1,from:\"pipeline\",to:\"assessment\",reply_summary:a.summary_for_physio||\"\"},\n    {step:2,from:\"assessment\",to:\"progress\",reply_summary:p.summary_for_physio||\"\"},\n    {step:3,from:\"pipeline\",to:\"coaching\",reply_summary:c.status||\"unknown\"},\n    {step:4,from:\"coaching\",to:\"safety\",reply_summary:safety.verdict||\"unknown\"},\n    {step:5,from:\"pipeline\",to:\"final_gate\",reply_summary:needsReview?errors.join(\"; \"):\"Pending clinician approval\"}\n  ],\n  meta:{workflow_version:\"int-2\",llm_status:needsReview?\"fallback\":\"ok\",validation_errors:errors}\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2260,
+        -20
+      ],
+      "id": "FinalSaf-etyG-ate-------------------",
+      "name": "Final Safety Gate"
     }
   ],
   "connections": {
@@ -429,47 +549,124 @@
       "main": [
         [
           {
-            "node": "Coaching (stub)",
+            "node": "Prepare Coaching Input",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Coaching (stub)": {
+    "Prepare Coaching Input": {
       "main": [
         [
           {
-            "node": "Safety (stub)",
+            "node": "Coaching Agent",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Safety (stub)": {
+    "Gemini (Coaching)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Coaching Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Coaching)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Coaching Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coaching Agent": {
       "main": [
         [
           {
-            "node": "Build agent_trace",
+            "node": "Collect Coaching",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Build agent_trace": {
+    "Collect Coaching": {
       "main": [
         [
           {
-            "node": "Shape Insights",
+            "node": "Prepare Safety Input",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Shape Insights": {
+    "Prepare Safety Input": {
+      "main": [
+        [
+          {
+            "node": "Safety Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Safety)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Safety Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Safety)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Safety Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Agent": {
+      "main": [
+        [
+          {
+            "node": "Collect Safety",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Safety": {
+      "main": [
+        [
+          {
+            "node": "Final Safety Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Safety Gate": {
       "main": [
         [
           {
