@@ -34,8 +34,9 @@ The last objective is a proposed evaluation; a completed comparative result has 
 | Service layer | FastAPI, Pydantic, SQLAlchemy, Alembic | API, database models, authentication, session and prescription persistence |
 | Browser AI runtime | `backend/ai_adapter.py`, `ai_worker.py`, `ai_routes.py` | Opt-in inference using a separate Python runtime |
 | Web application | React, Vite, dashboard pages and context | Clinician and patient interfaces, live and saved sessions |
-| Agent layer | n8n, OpenRouter, structured parsers, metrics tools and cue library | Assessment, historical interpretation, coaching and safety review |
-| Networking | `backend/sync.py`, `network/live_frame.py`, WebSocket routes | Live updates and offline sync mechanisms |
+| Agent layer | n8n, Gemini (live workflow), OpenRouter (separate development workflow), structured parsers and metrics | Assessment, historical interpretation, coaching, safety review and structured insights |
+| Networking | `session_packager.py`, `backend/sync.py`, authenticated HTTP polling, `network/live_frame.py` | Online monitoring and optional authenticated desktop synchronization; binary codec is a separate component |
+| Agent integration | `backend/agents_integration.py`, `AgentInsights.jsx` and patient coaching API | Event dispatch, callback persistence, clinician review and approved feedback |
 | Operations | Docker Compose, Caddy, deployment files, scripts | Local environments and deployment configuration |
 | Research | Training notebooks, LightGBM models, pytest, Playwright, MLflow scripts | Model development, verification and experiments |
 
@@ -49,21 +50,49 @@ The system does not reconstruct clinically reliable 3D motion or infer pain from
 
 ### 4.2 Web and service design
 
-The React dashboard exposes patient and clinician interfaces. The backend uses authenticated routes, distinct patient/clinician roles, prescription and session records, and a live monitoring channel. The real browser AI path sends consented frames to a configured API, which uses a private inference subprocess. The local webcam path can run without sending raw frames to a remote inference service. The original isolated demo launcher creates fictional data and private credentials in a separate SQLite database. Deployment to production and clinical validation are outside MVP scope.
+The React application exposes patient and clinician portals. FastAPI uses separate patient and clinician authentication, prescription and session records, and SQLAlchemy persistence. The real browser AI path sends consented JPEG frames to an authenticated inference service, which uses a private Python worker. The finish route checks calibration, completed repetitions and server-worker provenance before saving the session, reps and faults in a transaction. After commit, it schedules the agent event. Clinician live monitoring polls `/api/patients/{patient_id}/ai-live`; the legacy WebSocket and desktop live-frame routes are disabled.
 
-### 4.3 Agent architecture
+The local webcam path processes raw frames on the device. The isolated browser demo launcher creates fictional identities and credentials in a dedicated SQLite database. The default backend entry point launches only FastAPI; browser inference, React and n8n need their own configuration. The isolated launcher uses port 8002 for the API and 5180 for the dashboard, and its environment paths require adaptation on Windows.
 
-The integrated Supervisor export in the original repository executes Assessment, then Progress, then the B4 Coaching/Safety subworkflow, and builds an agent trace. Specialist outputs use structured parsers; OpenRouter is the provider in the inspected integrated export. Additional n8n exports provide case-file/history/rep retrieval, rule flags, cue lookup, safety and final checks. The supervisor design in the proposal is a target architecture; the actual integrated export is a sequential orchestration workflow and does not itself demonstrate a standalone supervisor LLM or a live API-to-n8n connection.
+### 4.3 Agent architecture and communication
 
-The intended deterministic safety policy can reject unsupported conclusions, disallowed exercise changes and unsafe messages. The B7 final-check component exists, but its invocation on every final output path, backend persistence and clinician approval must be verified. The agent contract uses request/session identifiers and structured metrics, assessment, progress, review, coaching, metadata and trace. The contract files require cleanup: the session-event schema describes output, and the insights schema filename currently contains an example payload.
+The primary live workflow is `project/agents/workflows/PhysioTrack Integration — session-completed (real agents).json`. Its export is marked active and the source-level connections cover the entire analysis and review path:
 
-### 4.4 Reliability and security
+```mermaid
+flowchart TD
+    D[(Saved session and history)] --> E[FastAPI event builder]
+    E --> W[n8n webhook]
+    W --> M[Metrics, Rule Flags and case file]
+    M --> A[Assessment Agent]
+    A --> P[Progress Agent]
+    P --> C[Coaching Agent]
+    C --> S[Safety Agent]
+    S --> G[Deterministic Final Safety Gate]
+    G --> R[Authenticated FastAPI callback]
+    R --> I[(Agent insights)]
+    I --> H[Clinician review]
+    H --> U[Approved guidance in patient portal]
+```
 
-The sync module includes device-token login, short-lived access tokens and an idempotency mechanism keyed by session UUID. The live inference demo uses one Uvicorn worker because session coordination is in memory. Use fictional records, distinct secrets, HTTPS for nonlocal access, least-privilege credentials and restricted history tools. Never commit patient data or private environment files. Timeouts, retries, failure handling, full authorization checks and end-to-end review flow need testing before deployment.
+The backend attaches a prescription snapshot, normalized measurements and fault codes, and up to ten prior same-patient, same-exercise sessions. Assessment and Progress interpret the case; Coaching receives both findings and risk flags; Safety reviews the draft. The final code gate checks identifiers, incomplete output, quality, high-risk flags and restricted language. It returns structured insights and an agent trace; passing coaching remains pending clinician approval. Rejected drafts are cleared and escalated for clinician attention.
+
+`agents_integration.py` posts session events and receives `/api/sessions/{session_id}/insights` callbacks, checks the shared key and core contract fields, and persists the insights. `AgentInsights.jsx` displays the assessment, progress, risk flags, coaching draft and trace; clinicians can edit, approve or reject guidance. `/patient/me/coaching` returns only approved guidance belonging to the authenticated patient. Reviewed insights are preserved against repeated callbacks.
+
+The primary workflow specifies Gemini 3.1 Flash-Lite for Assessment, Progress and Coaching and Gemini 2.0 Flash for Safety. Actual model availability and credentials must be verified. `Supervisor_integrated.json` is now present as a separate OpenRouter-based development workflow, along with modular tools and B7 final-check components. The main integration uses an inline gate rather than invoking B7, and does not call the separate cue retrieval tool. The current workflow is a deterministic sequential orchestrator, not a standalone LLM Supervisor as originally proposed. The agents communicate through shared structured case data and preceding outputs. The contract files still need correction: the session-event schema describes insights output, and the insights schema filename contains an example payload. Full JSON Schema enforcement is not established.
+
+### 4.4 Networking, reliability and security
+
+The optional desktop synchronization path is now connected to the backend and agent analysis in code. `session_packager.py` converts local measurements to the `/api/sync` contract, uses a patient bearer token or exchanges a registered device token, and retries queued uploads with bounded exponential backoff. `backend/sync.py` stores sessions keyed by UUID, checks duplicate ownership, and dispatches newly stored sessions to n8n after commit. Duplicate acknowledgments do not trigger a second analysis. The router must be enabled explicitly with `OFFLINE_SYNC_ENABLED=true` before FastAPI starts. It remains disabled by default; client-generated measurements are not equivalent to trusted server inference. Use only fictional data for this optional path until provenance, validation and patient-specific queue ownership are strengthened.
+
+Resumable chunk endpoints with SHA-256 verification and a 20-byte binary codec are implemented separately. They are not established as part of the current browser flow. The local desktop queue flush is triggered at session completion; it is not an always-on service. Network reconnect, concurrent batch transactions, queue isolation and restart recovery remain verification items. The previous E4 experiment failed; its harness was updated to use `/api/sync`, but strict exact-count checks and fresh result-file persistence still need correction.
+
+Agent dispatch now retries HTTP failures three times by default, configurable through `AGENT_DISPATCH_ATTEMPTS`, with backoff. It is an in-process background task, not a durable outbox; successful webhook delivery does not guarantee a successful final callback. One Uvicorn worker is used for the live AI runtime because session coordination is in memory. The currently exported webhook waits for its response by default, which can conflict with the backend's 10-second read timeout; asynchronous acknowledgment and callback monitoring should be configured.
+
+Before running the demo, rotate the exposed agent key and remove the literal from the public workflow, configure matching private Header Auth credentials for the webhook and callback, verify the backend port and Docker reachability, and use fictional records. Patient-level clinician assignment checks, full schema validation and clinical policy enforcement need strengthening for real-world use. Keep credentials, records and private recordings out of Git; restrict network access and use HTTPS for nonlocal deployment.
 
 ## 5. Research evidence available in the original repository
 
-The following are reported research results from the original README and model metadata, not new measurements produced for this submission document. They are not evidence of clinical effectiveness.
+The following are reported research results from the original README, model metadata and checked-in E4 results, not new measurements produced for this submission document. They are not evidence of clinical effectiveness.
 
 | Metric | Reported result | Qualification |
 |---|---|---|
@@ -72,13 +101,13 @@ The following are reported research results from the original README and model m
 | Elbow population curve, side-on comparison | 15.8° MAE | Original README; same comparison reported with ML at 11.5° |
 | Elbow per-person gain | 4.4°; 13/16 recordings; p = 0.051 | Original README; not significant at conventional 0.05 threshold |
 | Shoulder E3 median MAE | Front 5.56°; profile 9.11° | Shoulder model metadata; front curve was selected by preregistered rule, ML deployed for consistency |
-| Offline sync E4 | Failed: 20 expected new sessions, zero on server after run | `experiments/e4_results.json`; investigate and rerun before claiming reliability |
+| Offline sync E4 | Earlier run failed: 20 expected new sessions, zero on server after run | `project/experiments/e4_results.json` (26 Nov 2026); sync integration since updated, but no new passing result is committed |
 
 Relevant research artifacts: `project/traning notebooks/04b_expanding_compare.ipynb`, `S02_shoulder_compare_train.ipynb`, `rehab24_validation_v4.ipynb`, model `.txt.json` metadata and original E4 experiment files. Report precise dataset split, metric definitions and evaluation caveats alongside final results. A fresh local test run and independent reproducibility check are still required.
 
 ## 6. Comparative evaluation plan
 
-The supplied proposal (pages 7–8) specifies identical inputs, model family/version, evidence, tool permissions and output schemas for the single-agent and multi-agent conditions. Include a human baseline with the same frozen scenarios and rubric, documenting reviewer qualifications and limitations.
+The supplied proposal (pages 7–8) specifies identical inputs, model family/version, evidence, tool permissions and output schemas for the single-agent and multi-agent conditions. The current live workflow uses two Gemini model versions; freeze a matched model configuration and budget before comparison, or explicitly account for model differences. No completed comparative scorecard was identified. Include a human baseline with the same frozen scenarios and rubric, documenting reviewer qualifications and limitations.
 
 | Scenario | Target cases |
 |---|---:|
@@ -98,14 +127,19 @@ Perception validation is a separate track: count error, angle MAE, FPS, valid-fr
 
 | Area | Status |
 |---|---|
-| CV, angle models and exercise assessment | Source and models present; shoulder fallback asset still needs transfer |
-| Backend, dashboard and browser AI | Code present; runtime not tested during documentation audit |
-| Multi-agent workflows | Components present; integrated Supervisor export must be copied from original repository |
-| Final policy and clinician approval | Components/design present; complete enforcement and UI return path require verification |
-| Offline synchronization | Code present; recorded E4 experiment failed |
+| CV, angle models and exercise assessment | Source and models present; elbow and shoulder fallback assets included |
+| Backend, dashboard and browser AI | Connected in code; authenticated finish, persistence and live polling implemented |
+| Multi-agent pipeline | Webhook, four LLM agents, structured parsers and final gate connected to callback in the primary export |
+| Agent result persistence and clinician review | Callback, insights storage, review UI and patient-approved feedback routes connected |
+| Desktop offline synchronization | Client and router connected; post-commit agent dispatch added; optional router disabled by default |
+| Networking validation | Updated E4 harness; earlier failed result remains; correct harness and rerun |
+| Agent failure handling | Three dispatch attempts by default; durable recovery not implemented |
 | Fair single-agent/human benchmark | Planned; no completed results asserted |
-| Reproducible launch | Backend entry point present; separate web/AI/n8n setup needed |
-| Dataset and privacy compliance | Confirm licenses, asset permissions and remove sensitive runtime files before submission |
+| Reproducible launch | Backend entry point present; configure separate web/AI/n8n services and verify from fresh clone |
+| Security and privacy | Rotate exposed shared key, authenticate webhook, validate access controls, correct contracts and confirm licenses |
+| Submission artifacts | README, Proposal.docx, Workflow.md and PROJECT_DETAILS.md present; root MP4 not present at audit |
+
+The principal application and offline paths are source-level integrations, not verified deployment results. The competition should demonstrate the end-to-end execution and report actual outcomes rather than treating presence of code as proof of reliability.
 
 ## 8. Limitations and responsible AI
 
@@ -115,13 +149,14 @@ The original data README lists REHAB24-6 derived assets under CC BY-NC 4.0 and F
 
 ## 9. Reproducibility and submission
 
-See [README](../README.md) for installation and [Workflow](Workflow.md) for exact agent sequence and integration checks. Include the mandatory Word proposal, workflow and project-details documents, plus the actual `project-demo.mp4` at repository root. Disclose third-party libraries, models, APIs and AI assistance as required. Before submission, transfer missing files, verify the full agent call/return path, run the tests from a fresh clone and record actual results. Confirm organizer access and repository ownership requirements.
+See [README](../README.md) for installation and [Workflow](Workflow.md) for exact agent sequence and integration checks. Include the mandatory Word proposal, workflow and project-details documents, plus the actual `project-demo.mp4` at repository root. Disclose third-party libraries, models, APIs and AI assistance as required. Before submission, sanitize workflow exports, configure and test the full agent call/return path, verify clinician-approved feedback, correct and rerun E4 in a fictional-data environment, run tests from a fresh clone, and record actual comparative results. Confirm organizer access and repository ownership requirements. The demo video remains pending at the audited snapshot.
 
 ## 10. Sources
 
 - Original implementation: https://github.com/suvini2001/AI-based-Physiotherapy-project- (main `2bb5a757377e9bcc8ecfb30c1b4694000121d080`): README, configuration, model metadata, agent exports/contracts, backend code, web demo documentation and E4 results.
-- Competition repository: https://github.com/suvini2001/Kinetiq-peradeniya (main `7cfd6bde6089b26572bc94533c1a95770949469d`).
+- Competition repository: https://github.com/suvini2001/Kinetiq-peradeniya (main `b44e78534bf970fd69e4f687dd8cf698f248e115`).
+- Current integration evidence: `project/backend/ai_routes.py`, `agents_integration.py`, `sync.py`, `project/session_packager.py`, the main n8n integration export, `project/dashboard/src/components/AgentInsights.jsx` and the E4 experiment.
 - Supplied final proposal: `PhysioAI_KinetiQ_Final_Proposal_Updated(1).pdf`, pages 2–10, including its references and planned evaluation.
 - Dataset terms: `project/data/README.md`; REHAB24-6 DOI `10.5281/zenodo.13305826`.
 
-Documentation is based on static source inspection and the proposal; the complete system and experimental results were not independently rerun.
+Documentation is based on static source inspection of the competition repository and the supplied proposal; the complete system and experimental results were not independently rerun.
