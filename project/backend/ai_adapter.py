@@ -202,6 +202,13 @@ class AIAdapter:
             return dict(session_id=entry.id, prescription=entry.prescription, source=ready['source'],
                         max_frame_bytes=MAX_FRAME_BYTES, width=640, height=480, max_fps=20)
 
+    def is_expired(self, entry):
+        now = time.monotonic()
+        terminal_phases = {'COMPLETE', 'CALIBRATION_FAILED', 'TRACKING_LOST'}
+        finished = entry.latest.get('phase') in terminal_phases or entry.summary is not None
+        idle_timeout = 300 if finished else 60
+        return now - entry.created > 900 or now - entry.touched > idle_timeout
+
     @contextmanager
     def owned(self, session_id, patient_id, wait=False):
         with self.lock:
@@ -211,7 +218,7 @@ class AIAdapter:
         if not (entry.lock.acquire(timeout=22) if wait else entry.lock.acquire(blocking=False)):
             raise AIError(409, 'A session request is already in progress')
         try:
-            if time.monotonic() - entry.created > 900 or time.monotonic() - entry.touched > 60:
+            if self.is_expired(entry):
                 entry.worker.close()
                 raise AIError(410, 'AI session expired. Start a new session.')
             entry.touched = time.monotonic()
@@ -258,11 +265,16 @@ class AIAdapter:
     def reap(self):
         with self.lock:
             for key, entry in list(self.sessions.items()):
-                if time.monotonic()-entry.touched <= 60 and time.monotonic()-entry.created <= 900:
+                if not self.is_expired(entry):
                     continue
                 if entry.lock.acquire(blocking=False):
                     try:
                         entry.worker.close()
+                        log.warning(
+                            'Removing AI session %s: phase=%s idle=%.1fs',
+                            key[:8], entry.latest.get('phase'),
+                            time.monotonic() - entry.touched,
+                        )
                         self.sessions.pop(key, None)
                     finally:
                         entry.lock.release()

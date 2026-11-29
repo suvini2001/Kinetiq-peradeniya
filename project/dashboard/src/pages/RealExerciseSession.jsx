@@ -193,6 +193,16 @@ export default function RealExerciseSession() {
       discardId(id)
     } catch (err) {
       if (run !== generation.current) return
+      if ([404, 410].includes(err.response?.status)) {
+        // The server says this session is gone. Do not retry or DELETE the stale ID.
+        sessionId.current = null
+        cleanup()
+        setStatus('idle')
+        setMeasurement(null)
+        setSaved(null)
+        setError('Your exercise session has expired or is unavailable. Check your session history and start a new session.')
+        return
+      }
       setError(errorMessage(err)); setStatus('finished')
     }
   }
