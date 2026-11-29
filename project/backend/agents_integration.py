@@ -185,8 +185,13 @@ def _build_event(db, s):
     history = []
     prev = (
         db.query(SessionModel)
-        .filter(SessionModel.patient_id == s.patient_id, SessionModel.id < s.id)
-        .order_by(SessionModel.id)
+        .filter(
+            SessionModel.patient_id == s.patient_id,
+            SessionModel.exercise == s.exercise,
+            SessionModel.id < s.id,
+        )
+        .order_by(SessionModel.id.desc())      # newest-first: metrics.js reverses internally
+        .limit(10)
         .all()
     )
     for h in prev:
@@ -249,10 +254,10 @@ def send_session_event(session_id: int):
 # Auth helpers
 # ---------------------------------------------------------------------------
 def _check_agent_key(x_agent_key: Optional[str]):
-    if not AGENT_KEY:                           # not configured -> allow (dev)
-        return
+    if not AGENT_KEY:
+        raise HTTPException(status_code=503, detail="Agent authentication is not configured")
     if not x_agent_key or not hmac.compare_digest(x_agent_key, AGENT_KEY):
-        raise HTTPException(status_code=401, detail="bad agent key")
+        raise HTTPException(status_code=401, detail="Invalid agent key")
 
 
 def _clinician_id(authorization: Optional[str] = Header(None)) -> str:
@@ -309,10 +314,20 @@ def receive_insights(
     if status_val not in _VALID_STATUS:
         raise HTTPException(status_code=422, detail=f"invalid coaching status {status_val!r}")
 
-    needs = bool(review.get("needs_attention")
-                 or (body.get("meta") or {}).get("needs_attention"))
+    needs = bool(
+        review.get("needs_physio_attention")
+        or review.get("needs_attention")
+        or any(
+            isinstance(flag, dict) and flag.get("severity") == "high"
+            for flag in (review.get("flags") or [])
+        )
+        or status_val in ("fallback", "needs_physio_rewrite")
+    )
 
     row = db.query(AgentInsight).filter(AgentInsight.request_id == req_id).first()
+    if row is not None and row.reviewed_at is not None:
+        return {"ok": True, "request_id": req_id, "duplicate": True,
+                "message": "Reviewed insight preserved"}
     if row is None:
         row = AgentInsight(session_id=session_id, request_id=req_id)
         db.add(row)

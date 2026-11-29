@@ -10,11 +10,11 @@ export default function AgentInsights({ sessionId }) {
   const [busy, setBusy] = useState(false)
 
   function load() {
-    api.getInsights(sessionId)
+    return api.getInsights(sessionId)
       .then(({ data }) => {
         setData(data)
         const c = data.coaching || {}
-        setDraft(c.approved_message || c.draft || c.message || '')
+        setDraft(c.approved_message || c.patient_message || c.draft || c.message || '')
         setError('')
       })
       .catch(err => {
@@ -23,7 +23,28 @@ export default function AgentInsights({ sessionId }) {
       })
   }
 
-  useEffect(() => { setData(null); setError(''); load() }, [sessionId])
+  useEffect(() => {
+    let active = true
+    let timer
+    setData(null); setError(''); setDraft('')
+    function poll() {
+      api.getInsights(sessionId)
+        .then(({ data }) => {
+          if (!active) return
+          const c = data.coaching || {}
+          setData(data)
+          setDraft(c.approved_message || c.patient_message || c.draft || c.message || '')
+          setError('')
+        })
+        .catch(err => {
+          if (!active) return
+          if (err.response?.status === 404) { setError('pending'); timer = setTimeout(poll, 3000) }
+          else setError('Could not load AI insights.')
+        })
+    }
+    poll()
+    return () => { active = false; clearTimeout(timer) }
+  }, [sessionId])
 
   function review(status) {
     setBusy(true)
@@ -68,17 +89,17 @@ export default function AgentInsights({ sessionId }) {
         </span>
       </div>
 
-      {assessment.summary && (
+      {(assessment.summary_for_physio || assessment.summary) && (
         <section>
           <p className="text-xs text-slate-500 mb-1">Assessment</p>
-          <p className="text-sm text-slate-200">{assessment.summary}</p>
+          <p className="text-sm text-slate-200">{assessment.summary_for_physio || assessment.summary}</p>
         </section>
       )}
 
-      {progress.summary && (
+      {(progress.summary_for_physio || progress.summary) && (
         <section>
           <p className="text-xs text-slate-500 mb-1">Progress {progress.trend ? `(${progress.trend})` : ''}</p>
-          <p className="text-sm text-slate-200">{progress.summary}</p>
+          <p className="text-sm text-slate-200">{progress.summary_for_physio || progress.summary}</p>
         </section>
       )}
 
@@ -87,6 +108,15 @@ export default function AgentInsights({ sessionId }) {
           <p className="text-xs text-rose-400 mb-1">Safety flags</p>
           <ul className="list-disc list-inside text-sm text-rose-300">
             {flags.map((f, i) => <li key={i}>{typeof f === 'string' ? f : (f.message || f.code)}</li>)}
+          </ul>
+        </section>
+      )}
+
+      {data.meta?.validation_errors?.length > 0 && (
+        <section className="border border-amber-800 rounded-lg p-3">
+          <h3 className="text-sm text-amber-400 mb-1">Validation warnings</h3>
+          <ul className="list-disc list-inside text-sm text-amber-300">
+            {data.meta.validation_errors.map((m, i) => <li key={i}>{m}</li>)}
           </ul>
         </section>
       )}
