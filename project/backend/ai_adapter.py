@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
-import select
+import queue
 import subprocess
 import tempfile
 import threading
@@ -29,43 +29,50 @@ class AIError(Exception):
 
 
 class Worker:
+    """One private worker process, with bounded cross-platform pipe I/O."""
+
     def __init__(self, python):
         self.temp = tempfile.TemporaryDirectory(prefix='physiotrack-worker-')
-        env = {key: os.environ[key] for key in ('PATH', 'SYSTEMROOT', 'TMPDIR') if key in os.environ}
-        env.update(HOME=self.temp.name, MPLCONFIGDIR=str(RUNTIME_CACHE), XDG_CACHE_HOME=str(RUNTIME_CACHE), PYTHONDONTWRITEBYTECODE='1',
+        keep = ('PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'COMSPEC', 'PATHEXT')
+        env = {key: os.environ[key] for key in keep if key in os.environ}
+        env.update(HOME=self.temp.name, USERPROFILE=self.temp.name, MPLCONFIGDIR=str(RUNTIME_CACHE),
+                   XDG_CACHE_HOME=str(RUNTIME_CACHE), PYTHONDONTWRITEBYTECODE='1',
                    OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', TF_CPP_MIN_LOG_LEVEL='2')
         self.env = env
+        self.closed = False
         try:
             self.process = subprocess.Popen([python, '-u', str(ROOT / 'backend/ai_worker.py')],
                                             cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                            stderr=subprocess.DEVNULL, bufsize=0)
-            os.set_blocking(self.process.stdin.fileno(), False)
-            os.set_blocking(self.process.stdout.fileno(), False)
+                                            stderr=subprocess.DEVNULL, bufsize=-1)
         except Exception:
             self.temp.cleanup()
             raise
-        self.closed = False
 
     def call(self, message):
-        deadline = time.monotonic() + (90 if message.get('op') == 'start' else 20)
-        pending = memoryview((json.dumps(message) + '\n').encode())
-        response = bytearray()
-        try:
-            while pending:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not select.select([], [self.process.stdin], [], remaining)[1]:
-                    raise TimeoutError()
-                count = os.write(self.process.stdin.fileno(), pending[:65536])
-                pending = pending[count:]
-            while b'\n' not in response:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
-                    raise TimeoutError()
-                chunk = os.read(self.process.stdout.fileno(), 65536)
-                if not chunk or len(response) + len(chunk) > 2 * 1024 * 1024:
+        # Windows select() cannot wait on subprocess pipes. A daemon thread
+        # covers both writing and reading, so the same timeout bounds both.
+        timeout = 90 if message.get('op') == 'start' else 20
+        result = queue.Queue(maxsize=1)
+        limit = 2 * 1024 * 1024
+
+        def exchange():
+            try:
+                self.process.stdin.write((json.dumps(message) + '\n').encode())
+                self.process.stdin.flush()
+                line = self.process.stdout.readline(limit + 1)
+                if not line or len(line) > limit or not line.endswith(b'\n'):
                     raise RuntimeError('Invalid worker response')
-                response.extend(chunk)
-            reply = json.loads(response)
+                result.put((True, json.loads(line)))
+            except Exception as error:
+                result.put((False, error))
+
+        try:
+            if self.closed:
+                raise RuntimeError('Worker already closed')
+            threading.Thread(target=exchange, daemon=True).start()
+            ok, reply = result.get(timeout=timeout)
+            if not ok:
+                raise reply
             if not reply.get('ok'):
                 raise AIError(422, 'Invalid frame. Send a 640 x 480 JPEG no larger than 256 KiB.')
             return reply['result']
@@ -86,9 +93,15 @@ class Worker:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait(timeout=2)
-        self.process.stdin.close()
-        self.process.stdout.close()
-        self.temp.cleanup()
+        for pipe in (self.process.stdin, self.process.stdout):
+            try:
+                pipe.close()
+            except Exception:
+                pass
+        try:
+            self.temp.cleanup()
+        except Exception:
+            pass  # Windows may still hold the folder briefly
 
 
 @dataclass
@@ -212,14 +225,14 @@ class AIAdapter:
 
     def live(self, patient_id):
         with self.lock:
-            entries = [s for s in self.sessions.values() if s.patient_id == patient_id and not s.worker.closed]
+            entries = [s for s in self.sessions.values() if s.patient_id == patient_id and not s.worker.closed and not s.prescription.get('self_selected')]
             if not entries:
                 return {'active': False, 'measurement': None}
             entry = max(entries, key=lambda s: s.created)
             age = time.monotonic() - entry.last_frame if entry.last_frame else None
             # Never display stale angles as current measurements.
             return {'active': True, 'session_id': entry.id, 'age_seconds': age,
-                    'measurement': entry.latest if age is not None and age < 3 else None}
+                    'measurement': {k: v for k, v in entry.latest.items() if k != 'landmarks'} if age is not None and age < 3 else None}
 
     def reap(self):
         with self.lock:

@@ -279,10 +279,27 @@ export default function PatientSession() {
           </p>
 
           <section className="mt-6 rounded-xl border border-blue-800 p-5">
-            <h2 className="font-semibold">Real camera analysis</h2>
-            <p className="my-3 text-sm text-slate-300">{ai?.reason || 'Checking the AI runtime…'}</p>
-            <button disabled={!patient.has_prescription || !ai?.available} onClick={() => navigate('/patient/exercise-real')}
-              className="rounded-lg bg-blue-600 px-5 py-3 disabled:opacity-50">Open Real AI Session</button>
+            <h2 className="font-semibold">Real camera exercise</h2>
+            {patient.has_prescription && (
+              <button disabled={!ai?.available} onClick={() => navigate('/patient/exercise-real')}
+                className="mt-3 w-full rounded-lg bg-blue-600 px-4 py-3 disabled:opacity-50">
+                Open Real AI Session — clinician prescription
+              </button>
+            )}
+            <p className="mt-4 text-sm text-amber-200">Optional fictional-account practice: not a clinician prescription, not saved to clinician history, and no agent coaching is generated.</p>
+            <p className="my-3 text-sm text-slate-300">
+              {ai?.available ? 'Choose an exercise and arm. Your camera opens on the next page.' : (ai?.reason || 'Checking the AI runtime…')}
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {[['elbow_flexion', 'Elbow', 'left'], ['elbow_flexion', 'Elbow', 'right'],
+                ['shoulder_abduction', 'Shoulder', 'left'], ['shoulder_abduction', 'Shoulder', 'right']].map(([exercise, label, side]) => (
+                <button key={exercise + side} disabled={!ai?.available}
+                  onClick={() => navigate(`/patient/exercise-real?exercise=${exercise}&side=${side}`)}
+                  className="rounded-lg bg-blue-600 px-4 py-4 font-semibold capitalize hover:bg-blue-500 disabled:opacity-50">
+                  {label} · {side} {label === 'Elbow' ? 'arm' : 'shoulder'}
+                </button>
+              ))}
+            </div>
           </section>
         </main>
       </div>

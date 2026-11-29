@@ -108,6 +108,9 @@ class ResearchSession:
         self.calibrated = False
         self.closed = False
         self.last_visible_time = None
+        self.last_clean = None
+        self.attempt_seq = 0
+        self.attempt_msg = None
         self.source = {
             'pipeline': 'research_pipeline', 'variant': variant, 'side': side,
             'research_sha256': hashlib.sha256((ROOT / 'demo_cv.py').read_bytes()).hexdigest(),
@@ -125,6 +128,8 @@ class ResearchSession:
     def on_incomplete(self, attempt):
         from assessment.rules import ROM_FAULT
         self.feedback = ROM_FAULT.get(attempt.get('reason'), 'Incomplete movement; not counted.')
+        self.attempt_seq += 1
+        self.attempt_msg = self.feedback
 
     def process_frame(self, frame, timestamp):
         from exercise_state import calibration_cycle_complete
@@ -141,6 +146,7 @@ class ResearchSession:
         present = bool(self.np.all(self.np.isfinite(norm[list(joint), :3])) and
                        self.np.all(norm[list(joint), 3] >= self.pipe.thr))
         clean, angle = self.pipe.step(norm, world, fps=max(3.0, min(30.0, 1 / delta)))
+        self.last_clean = clean
         self.frames += 1
         if not present or angle is None or not math.isfinite(angle):
             angle = None
@@ -176,8 +182,21 @@ class ResearchSession:
                 self.feedback = 'Target reached. Review and save your research session results.'
         return self.snapshot(angle, angle is not None, timestamp)
 
+    def landmark_points(self):
+        """Visible upper/lower body points [index, x, y] (normalised 0-1) for the browser skeleton."""
+        if self.last_clean is None:
+            return []
+        points = []
+        for i in range(11, 33):
+            x, y, _, visibility = (float(v) for v in self.last_clean[i][:4])
+            if math.isfinite(x) and math.isfinite(y) and math.isfinite(visibility) and visibility >= self.pipe.thr and 0 <= x <= 1 and 0 <= y <= 1:
+                points.append([i, round(x, 4), round(y, 4)])
+        return points
+
     def snapshot(self, angle, tracked, timestamp):
-        return dict(source='research_pipeline', is_simulation=False, phase=self.phase,
+        return dict(landmarks=self.landmark_points() if tracked and self.phase not in ('COMPLETE', 'CALIBRATION_FAILED', 'TRACKING_LOST') else [],
+                    joint_ids=[int(i) for i in self.pipe.joint], attempt_seq=self.attempt_seq, attempt_msg=self.attempt_msg,
+                    source='research_pipeline', is_simulation=False, phase=self.phase,
                     joint_angle=angle, tracking=tracked, rep_count=self.fsm.rep_count,
                     target_reps=self.target, state=self.fsm.state, feedback=self.feedback,
                     timestamp=round(timestamp, 3), angle_source=self.pipe.last_source if tracked else None,

@@ -3,6 +3,7 @@ import time
 import pytest
 from test_web_api import client, register, headers, clinician
 import ai_adapter
+import ai_routes
 from ai_adapter import adapter, AIError
 from models import Session as SessionModel, Rep, Fault
 
@@ -31,7 +32,9 @@ def fake_runtime(monkeypatch):
     monkeypatch.setenv('AI_PYTHON', '/explicit-test-runtime')
     monkeypatch.setattr(ai_adapter, 'Worker', FixtureWorker)
     monkeypatch.setattr(adapter, 'status', lambda: {'available': True})
-    yield
+    dispatches = []
+    monkeypatch.setattr(ai_routes, 'send_session_event', dispatches.append)
+    yield dispatches
     adapter.shutdown()
 
 
@@ -93,6 +96,8 @@ def test_save_is_server_owned_atomic_idempotent_and_history_visible(client, fake
     second = client.post(url, headers=headers(account))
     assert first.json() == second.json()
     assert first.json()['total_reps'] == 1
+    assert first.json()['summary']['total_reps'] == 1
+    assert fake_runtime == [first.json()['session_id']]  # exactly once after save
     with client.db_factory() as db:
         assert db.query(SessionModel).count() == 1
         assert db.query(Rep).count() == 1
@@ -139,3 +144,27 @@ def test_live_monitor_is_patient_specific_and_expires_stale_frames(client, fake_
     assert client.get(f"/api/patients/{b['patient']['id']}/ai-live", headers=auth).json()['measurement'] is None
     entry.last_frame -= 4
     assert client.get(f"/api/patients/{a['patient']['id']}/ai-live", headers=auth).json()['measurement'] is None
+
+
+def test_self_selected_exercise_needs_no_prescription_and_returns_summary(client, fake_runtime):
+    account = register(client)  # no prescription
+    response = client.post('/patient/me/ai-sessions', headers=headers(account),
+                           json={'side': 'left', 'exercise': 'shoulder_abduction', 'target_reps': 3})
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body['prescription']['exercise'] == 'shoulder_abduction' and body['prescription']['side'] == 'left'
+    assert body['prescription']['target_reps'] == 3
+    entry = adapter.sessions[body['session_id']]
+    entry.last_frame = time.monotonic()
+    assert adapter.live(account['patient']['id'])['active'] is False
+    finished = client.post(f"/patient/me/ai-sessions/{body['session_id']}/finish", headers=headers(account))
+    assert finished.status_code == 200, finished.text
+    assert finished.json()['saved'] is False and finished.json()['practice_only'] is True
+    assert finished.json()['summary']['total_reps'] == 1
+    assert fake_runtime == []  # practice never dispatches to n8n
+    with client.db_factory() as db:
+        assert db.query(SessionModel).count() == 0
+        assert db.query(Rep).count() == 0
+        assert db.query(Fault).count() == 0
+    assert client.post('/patient/me/ai-sessions', headers=headers(account),
+                       json={'exercise': 'knee', 'target_reps': 3}).status_code == 422
