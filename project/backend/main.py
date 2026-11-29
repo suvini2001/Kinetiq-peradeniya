@@ -1,4 +1,3 @@
-
 import os
 import json
 from contextlib import asynccontextmanager
@@ -35,6 +34,9 @@ from fastapi.security import (
     HTTPBearer,
     HTTPAuthorizationCredentials,
 )
+
+from fastapi import BackgroundTasks
+from agents_integration import router as agents_router, ensure_agent_tables
 
 from jose import JWTError, jwt
 from sqlalchemy.exc import IntegrityError
@@ -91,6 +93,8 @@ app = FastAPI(
 )
 
 app.include_router(sync_router)
+app.include_router(agents_router)
+ensure_agent_tables()
 
 app.add_middleware(
     CORSMiddleware,
