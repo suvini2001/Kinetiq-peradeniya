@@ -1,4 +1,5 @@
 """Authenticated browser inference. Persistence only accepts private worker output."""
+from anyio import fail_after
 import asyncio
 from datetime import datetime, timezone
 import json
@@ -58,7 +59,7 @@ def install_ai_routes(app, current_patient, current_physio, get_db, latest_presc
                 raise HTTPException(415, 'Content-Type must be image/jpeg')
             raw = bytearray()
             try:
-                async with asyncio.timeout(5):
+                with fail_after(5):
                     async for chunk in request.stream():
                         raw.extend(chunk)
                         if len(raw) > MAX_FRAME_BYTES:
