@@ -1,0 +1,7 @@
+project/agents/.env
+.__pycache/__
+project\__pycache__
+E:\KINETIQ\Kinetiq-peradeniya\project\backend\__pycache__# ignore pycache
+__pycache__/
+
+
