@@ -1,0 +1,263 @@
+{
+  "date": "2026-11-15T00:03:51.932408",
+  "exercise": "elbow_flexion",
+  "total_reps": 6,
+  "reps": [
+    {
+      "exercise": "elbow_flexion",
+      "rep_number": 1,
+      "max_angle": 153.9,
+      "min_angle": 58.8,
+      "rom": 95.1,
+      "duration_s": 0.59,
+      "timestamp": 19.63,
+      "quality_score": 80.0,
+      "faults": [
+        "Moving too fast \u2014 slow down and control the movement"
+      ],
+      "_angle_series": [
+        147.3,
+        118.8,
+        87.9,
+        83.7,
+        76.5,
+        69.5,
+        58.8,
+        63.8,
+        66.8,
+        68.0,
+        70.7,
+        67.7
+      ],
+      "dtw_used": false,
+      "dtw_score": 50.0
+    },
+    {
+      "exercise": "elbow_flexion",
+      "rep_number": 2,
+      "max_angle": 156.9,
+      "min_angle": 52.6,
+      "rom": 104.3,
+      "duration_s": 0.81,
+      "timestamp": 23.04,
+      "quality_score": 80.0,
+      "faults": [
+        "Moving too fast \u2014 slow down and control the movement"
+      ],
+      "_angle_series": [
+        150.3,
+        147.3,
+        109.7,
+        90.8,
+        84.5,
+        74.7,
+        59.6,
+        52.6,
+        53.4,
+        55.0,
+        59.6,
+        57.7,
+        58.1,
+        58.5,
+        59.9,
+        62.7,
+        57.8
+      ],
+      "dtw_used": false,
+      "dtw_score": 50.0
+    },
+    {
+      "exercise": "elbow_flexion",
+      "rep_number": 3,
+      "max_angle": 171.6,
+      "min_angle": 71.8,
+      "rom": 99.8,
+      "duration_s": 0.53,
+      "timestamp": 34.32,
+      "quality_score": 60.0,
+      "faults": [
+        "Moving too fast \u2014 slow down and control the movement",
+        "Keep your shoulders level"
+      ],
+      "_angle_series": [
+        166.5,
+        167.2,
+        140.7,
+        90.5,
+        84.1,
+        75.5,
+        75.5,
+        78.1,
+        77.1,
+        71.8
+      ],
+      "dtw_used": false,
+      "dtw_score": 50.0
+    },
+    {
+      "exercise": "elbow_flexion",
+      "rep_number": 4,
+      "max_angle": 170.6,
+      "min_angle": 66.3,
+      "rom": 104.3,
+      "duration_s": 0.95,
+      "timestamp": 47.87,
+      "quality_score": 60.0,
+      "faults": [
+        "Moving too fast \u2014 slow down and control the movement",
+        "Keep your shoulder down"
+      ],
+      "_angle_series": [
+        167.5,
+        148.2,
+        114.4,
+        101.9,
+        94.6,
+        93.2,
+        88.9,
+        78.0,
+        72.9,
+        67.4,
+        68.1,
+        69.9,
+        68.7,
+        66.3,
+        72.2,
+        92.6,
+        111.2,
+        134.5
+      ],
+      "dtw_used": false,
+      "dtw_score": 50.0
+    },
+    {
+      "exercise": "elbow_flexion",
+      "rep_number": 5,
+      "max_angle": 166.4,
+      "min_angle": 57.5,
+      "rom": 108.9,
+      "duration_s": 1.15,
+      "timestamp": 51.6,
+      "quality_score": 60.0,
+      "faults": [
+        "Keep your shoulder down",
+        "Keep your shoulders level"
+      ],
+      "_angle_series": [
+        155.9,
+        104.7,
+        84.4,
+        80.4,
+        77.9,
+        66.4,
+        66.9,
+        64.9,
+        66.0,
+        62.6,
+        62.1,
+        61.5,
+        58.0,
+        57.8,
+        57.5,
+        61.6,
+        62.4,
+        61.0,
+        84.9,
+        128.8,
+        154.7
+      ],
+      "dtw_used": false,
+      "dtw_score": 50.0
+    },
+    {
+      "exercise": "elbow_flexion",
+      "rep_number": 6,
+      "max_angle": 167.9,
+      "min_angle": 65.9,
+      "rom": 102.1,
+      "duration_s": 0.55,
+      "timestamp": 59.29,
+      "quality_score": 25.0,
+      "faults": [
+        "Moving too fast \u2014 slow down and control the movement",
+        "Keep your shoulder down",
+        "Keep your shoulders level"
+      ],
+      "_angle_series": [
+        93.3,
+        65.9,
+        71.3,
+        66.2
+      ],
+      "dtw_used": false,
+      "dtw_score": 50.0
+    }
+  ],
+  "incomplete_attempts": [
+    {
+      "exercise": "elbow_flexion",
+      "reason": "extend",
+      "max_angle": 117.0,
+      "min_angle": 71.3,
+      "rom": 45.7,
+      "duration_s": 0.79,
+      "timestamp": 29.28
+    },
+    {
+      "exercise": "elbow_flexion",
+      "reason": "extend",
+      "max_angle": 76.2,
+      "min_angle": 69.4,
+      "rom": 6.8,
+      "duration_s": 0.88,
+      "timestamp": 30.16
+    },
+    {
+      "exercise": "elbow_flexion",
+      "reason": "extend",
+      "max_angle": 78.1,
+      "min_angle": 64.7,
+      "rom": 13.5,
+      "duration_s": 0.7,
+      "timestamp": 35.02
+    },
+    {
+      "exercise": "elbow_flexion",
+      "reason": "flex",
+      "max_angle": 171.5,
+      "min_angle": 78.4,
+      "rom": 93.1,
+      "duration_s": 1.08,
+      "timestamp": 49.25
+    },
+    {
+      "exercise": "elbow_flexion",
+      "reason": "flex",
+      "max_angle": 163.2,
+      "min_angle": 79.3,
+      "rom": 84.0,
+      "duration_s": 0.5,
+      "timestamp": 49.96
+    }
+  ],
+  "summary": {
+    "total_reps": 6,
+    "mean_rom": 102.4,
+    "min_rom": 95.1,
+    "max_rom": 108.9,
+    "mean_dur": 0.76
+  },
+  "angle_method": {
+    "variant": "ML",
+    "iml_model": "iml_nolook_rehab24_exp_torso.txt",
+    "feature_stream": {
+      "session": "expanding",
+      "scale": "torso"
+    },
+    "share_of_frames": {
+      "ML": 0.999,
+      "curve": 0.001,
+      "raw": 0.0
+    }
+  }
+}
