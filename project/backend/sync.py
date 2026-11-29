@@ -7,6 +7,7 @@ Reuses the existing tables (Session.session_uuid unique, Device.device_token) an
 the same PATIENT_JWT_SECRET, so tokens it issues are accepted by main.get_current_patient.
 """
 import os
+import re
 import json
 import hashlib
 import datetime
@@ -122,6 +123,8 @@ def sync(body: SyncRequest, patient_id: int = Depends(current_patient_id), db=De
         existing = db.query(SessionModel).filter(
             SessionModel.session_uuid == s.session_uuid).first()
         if existing is not None:
+            if existing.patient_id != patient_id:
+                raise HTTPException(409, "Session identifier conflict")
             results.append({"session_uuid": s.session_uuid, "status": "duplicate",
                             "session_id": existing.id})
             continue
@@ -139,6 +142,8 @@ def sync(body: SyncRequest, patient_id: int = Depends(current_patient_id), db=De
             db.rollback()
             dup = db.query(SessionModel).filter(
                 SessionModel.session_uuid == s.session_uuid).first()
+            if dup is not None and dup.patient_id != patient_id:
+                raise HTTPException(409, "Session identifier conflict")
             results.append({"session_uuid": s.session_uuid, "status": "duplicate",
                             "session_id": dup.id if dup else None})
             continue
@@ -166,13 +171,12 @@ def sync(body: SyncRequest, patient_id: int = Depends(current_patient_id), db=De
 # /complete the server concatenates in order and checks the sha256, so a
 # corrupted or partial upload is rejected instead of silently stored.
 # ----------------------------------------------------------------------------
-def _upload_path(upload_id: str) -> Path:
-    safe = "".join(c for c in upload_id if c.isalnum() or c in "-_")[:64]
-    if not safe:
+def _upload_path(upload_id: str, patient_id: int) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", upload_id):
         raise HTTPException(400, "Bad upload_id")
-    p = UPLOAD_DIR / safe
-    p.mkdir(exist_ok=True)
-    return p
+    folder = UPLOAD_DIR / str(patient_id) / upload_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 @router.put("/api/upload/{upload_id}/chunk/{index}")
@@ -180,13 +184,13 @@ async def put_chunk(upload_id: str, index: int, body: bytes = b"",
                     patient_id: int = Depends(current_patient_id)):
     if index < 0:
         raise HTTPException(400, "Bad chunk index")
-    (_upload_path(upload_id) / f"{index:06d}.part").write_bytes(body)
+    (_upload_path(upload_id, patient_id) / f"{index:06d}.part").write_bytes(body)
     return {"upload_id": upload_id, "received_index": index, "bytes": len(body)}
 
 
 @router.get("/api/upload/{upload_id}/status")
 def upload_status(upload_id: str, patient_id: int = Depends(current_patient_id)):
-    parts = sorted(int(p.stem) for p in _upload_path(upload_id).glob("*.part"))
+    parts = sorted(int(p.stem) for p in _upload_path(upload_id, patient_id).glob("*.part"))
     return {"upload_id": upload_id, "received": parts, "count": len(parts)}
 
 
@@ -198,7 +202,7 @@ class CompleteUpload(BaseModel):
 @router.post("/api/upload/{upload_id}/complete")
 def complete_upload(upload_id: str, body: CompleteUpload,
                     patient_id: int = Depends(current_patient_id)):
-    folder = _upload_path(upload_id)
+    folder = _upload_path(upload_id, patient_id)
     have = sorted(int(p.stem) for p in folder.glob("*.part"))
     expected = list(range(body.total_chunks))
     missing = [i for i in expected if i not in have]

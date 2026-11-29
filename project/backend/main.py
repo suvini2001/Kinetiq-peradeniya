@@ -90,7 +90,8 @@ app = FastAPI(
     version="1.1-dev",
 )
 
-app.include_router(sync_router)
+if os.getenv("OFFLINE_SYNC_ENABLED", "false").lower() == "true":
+    app.include_router(sync_router)
 app.include_router(agents_router)
 ensure_agent_tables()
 
