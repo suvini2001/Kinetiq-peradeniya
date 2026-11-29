@@ -5,3 +5,18 @@ E:\KINETIQ\Kinetiq-peradeniya\project\backend\__pycache__# ignore pycache
 __pycache__/
 
 
+__pycache__/
+*.pyc
+.venv/
+.venv-*/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite*
+*.log
+.local-ai-demo/
+.local-ai-cache/
+.pytest_cache/
+node_modules/
+dist/
