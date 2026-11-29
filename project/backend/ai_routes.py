@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, BackgroundTasks
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ai_adapter import adapter, AIError, MAX_FRAME_BYTES
 from models import Patient, Session as SessionModel, Rep, Fault
+from agents_integration import send_session_event
 
 
 class StartAI(BaseModel):
@@ -57,7 +58,7 @@ def install_ai_routes(app, current_patient, current_physio, get_db, latest_presc
         return adapter.discard(session_id, patient.id)
 
     @app.post('/patient/me/ai-sessions/{session_id}/finish')
-    def finish(session_id: str, patient: Patient = Depends(current_patient), db: Session = Depends(get_db)):
+    def finish(session_id: str, background_tasks: BackgroundTasks, patient: Patient = Depends(current_patient), db: Session = Depends(get_db)):
         with adapter.owned(session_id, patient.id, wait=True) as entry:
             if entry.saved_id is not None:
                 return {'saved': True, 'session_id': entry.saved_id, 'total_reps': entry.summary['total_reps']}
@@ -92,6 +93,7 @@ def install_ai_routes(app, current_patient, current_physio, get_db, latest_presc
                 db.rollback()
                 raise
             entry.saved_id = saved.id
+            background_tasks.add_task(send_session_event, saved.id)
             return {'saved': True, 'session_id': saved.id, 'total_reps': summary['total_reps']}
 
     @app.get('/api/patients/{patient_id}/ai-live')
