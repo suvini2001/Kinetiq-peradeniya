@@ -21,6 +21,7 @@ Env:
 import os
 import json
 import hmac
+import time
 import logging
 import datetime
 from typing import Optional
@@ -240,14 +241,22 @@ def send_session_event(session_id: int):
     headers = {"Content-Type": "application/json"}
     if AGENT_KEY:
         headers["X-Agent-Key"] = AGENT_KEY
-    try:
-        resp = requests.post(
-            N8N_WEBHOOK_URL, json=event, headers=headers, timeout=(3, 10)
-        )
-        resp.raise_for_status()
-        log.info("session %s -> n8n ok (%s)", session_id, resp.status_code)
-    except requests.RequestException as e:
-        log.error("session %s -> n8n failed: %s", session_id, e)
+    attempts = int(os.getenv("AGENT_DISPATCH_ATTEMPTS", "3"))
+    delay = 2
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = requests.post(
+                N8N_WEBHOOK_URL, json=event, headers=headers, timeout=(3, 10)
+            )
+            resp.raise_for_status()
+            log.info("session %s -> n8n ok (%s) on attempt %s", session_id, resp.status_code, attempt)
+            return
+        except requests.RequestException as e:
+            log.error("session %s -> n8n attempt %s/%s failed: %s", session_id, attempt, attempts, e)
+            if attempt < attempts:
+                time.sleep(delay)
+                delay = min(delay * 2, 30)
+    log.error("session %s -> n8n giving up after %s attempts", session_id, attempts)
 
 
 # ---------------------------------------------------------------------------

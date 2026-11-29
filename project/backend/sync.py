@@ -14,7 +14,7 @@ import datetime
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from jose import JWTError, jwt
@@ -117,8 +117,10 @@ class SyncRequest(BaseModel):
 
 
 @router.post("/api/sync")
-def sync(body: SyncRequest, patient_id: int = Depends(current_patient_id), db=Depends(get_db)):
+def sync(body: SyncRequest, background_tasks: BackgroundTasks,
+         patient_id: int = Depends(current_patient_id), db=Depends(get_db)):
     results = []
+    dispatch = []
     for s in body.sessions:
         existing = db.query(SessionModel).filter(
             SessionModel.session_uuid == s.session_uuid).first()
@@ -159,8 +161,13 @@ def sync(body: SyncRequest, patient_id: int = Depends(current_patient_id), db=De
 
         results.append({"session_uuid": s.session_uuid, "status": "stored",
                         "session_id": sess.id})
+        dispatch.append(sess.id)
 
     db.commit()
+    # dispatch newly stored sessions to the multi-agent pipeline (same seam as the browser path)
+    from agents_integration import send_session_event
+    for sid in dispatch:
+        background_tasks.add_task(send_session_event, sid)
     return {"results": results}
 
 
