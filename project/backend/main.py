@@ -11,6 +11,7 @@ load_dotenv()
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Literal
 from sync import router as sync_router
+from agents_integration import router as agents_router, ensure_agent_tables
 
 from argon2 import PasswordHasher
 from argon2.exceptions import (
@@ -34,9 +35,6 @@ from fastapi.security import (
     HTTPBearer,
     HTTPAuthorizationCredentials,
 )
-
-from fastapi import BackgroundTasks
-from agents_integration import router as agents_router, ensure_agent_tables
 
 from jose import JWTError, jwt
 from sqlalchemy.exc import IntegrityError
